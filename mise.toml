@@ -1,0 +1,11 @@
+[tools]
+rust = { version = "latest", components = "rustfmt,clippy", targets = "wasm32-wasip2" }
+hk = "2.18.0"
+
+[settings]
+# Including tasks from a git source is experimental in mise.
+experimental = true
+
+# Tasks shared by radiosilence's repositories, from repo-tools' main.
+[task_config]
+includes = ["git::https://github.com/radiosilence/repo-tools.git//tasks?ref=main"]

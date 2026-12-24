@@ -1,0 +1,23 @@
+id = "kakehashi"
+name = "Kakehashi"
+description = "Highlighting and language servers for code embedded in YAML, TypeScript, TOML and other files."
+version = "0.1.0"
+schema_version = 1
+authors = ["James Cleveland <jc@blit.cc>"]
+repository = "https://github.com/radiosilence/zed-kakehashi"
+
+[language_servers.kakehashi]
+name = "kakehashi"
+languages = ["Docker Compose", "JavaScript", "JSON", "Shell Script", "TOML", "TSX", "TypeScript", "YAML"]
+
+# Hosts have names of their own so that kakehashi's configuration can leave them
+# to Zed and still highlight the same language where it is embedded.
+[language_servers.kakehashi.language_ids]
+"Docker Compose" = "yaml_host"
+"JavaScript" = "javascript_host"
+"JSON" = "json_host"
+"Shell Script" = "bash_host"
+"TOML" = "toml_host"
+"TSX" = "tsx_host"
+"TypeScript" = "typescript_host"
+"YAML" = "yaml_host"

@@ -13,7 +13,7 @@ This sets up shell in YAML, and any language in a TypeScript template that names
 1. Install kakehashi, the parsers for the files to look in, and bash-language-server. With [mise](https://mise.jdx.dev), for example:
 
    ```sh
-   mise use -g github:atusy/kakehashi npm:bash-language-server
+   mise use -g node github:atusy/kakehashi npm:bash-language-server
    kakehashi language install yaml
    kakehashi language install typescript
    ```
@@ -80,7 +80,28 @@ languages = ["bash"]
   value: (flow_node (plain_scalar (string_scalar) @injection.content)))
   (#any-of? @_key "run" "cmd" "sh" "before_script" "after_script")
   (#set! injection.language "bash"))
+
+; script:
+;   - npm ci
+((block_mapping_pair
+  key: (flow_node) @_key
+  value: (block_node (block_sequence (block_sequence_item
+    (flow_node (plain_scalar (string_scalar) @injection.content))))))
+  (#any-of? @_key "script" "before_script" "after_script" "cmds")
+  (#set! injection.language "bash"))
+
+; script:
+;   - |
+((block_mapping_pair
+  key: (flow_node) @_key
+  value: (block_node (block_sequence (block_sequence_item
+    (block_node (block_scalar) @injection.content)))))
+  (#any-of? @_key "script" "before_script" "after_script" "cmds")
+  (#set! injection.language "bash")
+  (#offset! @injection.content 0 1 0 0))
 ```
+
+`script` counts only as a list, as GitLab CI writes it, because the `script: |` of `actions/github-script` is JavaScript.
 
 `~/.config/kakehashi/host/typescript.scm` takes the language from a comment before a template:
 
@@ -89,8 +110,8 @@ languages = ["bash"]
 ((comment) @injection.language
   .
   (template_string) @injection.content
-  (#lua-match? @injection.language "^/%*%s*%w+%s*%*/$")
-  (#gsub! @injection.language "^/%*%s*(%w+)%s*%*/$" "%1")
+  (#lua-match? @injection.language "^/%*%s*[%w_]+%s*%*/$")
+  (#gsub! @injection.language "^/%*%s*([%w_]+)%s*%*/$" "%1")
   (#set! injection.include-children)
   (#offset! @injection.content 0 1 0 -1))
 ```

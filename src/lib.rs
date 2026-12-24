@@ -1,14 +1,30 @@
 //! The Zed extension for kakehashi, a language server for code embedded in
-//! other files. It finds the binary and names the configuration file; what
-//! counts as embedded code is that file's to say.
+//! other files. It finds the binary, installs the parsers of the files it is
+//! attached to and names the configuration file; what counts as embedded code is
+//! that file's to say.
 
 use zed_extension_api::serde_json::Value;
 use zed_extension_api::settings::LspSettings;
-use zed_extension_api::{self as zed, Command, LanguageServerId, Worktree};
+use zed_extension_api::{
+    self as zed, Command, LanguageServerId, LanguageServerInstallationStatus, Worktree,
+};
 
 /// The server's name in `extension.toml`, in the user's `lsp` settings and on
 /// `PATH`.
 const SERVER: &str = "kakehashi";
+
+/// The parsers behind the `language_ids` in `extension.toml`. kakehashi can
+/// install the parser of an embedded language itself, but not of a language that
+/// its configuration names as a `base`, as it does for each of these.
+const PARSERS: [&str; 7] = [
+    "bash",
+    "javascript",
+    "json",
+    "toml",
+    "tsx",
+    "typescript",
+    "yaml",
+];
 
 /// The user's configuration file. Naming it stops kakehashi from also reading
 /// `kakehashi.toml` in the project, which could name any program to run. Of two
@@ -37,7 +53,7 @@ impl zed::Extension for KakehashiExtension {
 
     fn language_server_command(
         &mut self,
-        _server: &LanguageServerId,
+        server: &LanguageServerId,
         worktree: &Worktree,
     ) -> zed::Result<Command> {
         let command = worktree
@@ -58,6 +74,19 @@ impl zed::Extension for KakehashiExtension {
             Some(args) => args,
             None => vec!["--config-file".into(), config_file(&env)?],
         };
+        // Installing a parser that is there already takes no time or network. One
+        // that cannot be installed costs only its own kind of file, so kakehashi
+        // starts regardless, and logs which language it could not load.
+        zed::set_language_server_installation_status(
+            server,
+            &LanguageServerInstallationStatus::Downloading,
+        );
+        for parser in PARSERS {
+            let _ = Command::new(&command)
+                .args(["language", "install", parser])
+                .envs(env.clone())
+                .output();
+        }
         Ok(Command { command, args, env })
     }
 
@@ -74,7 +103,7 @@ zed::register_extension!(KakehashiExtension);
 
 #[cfg(test)]
 mod tests {
-    use super::config_file;
+    use super::{PARSERS, config_file};
 
     fn env(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs
@@ -101,5 +130,16 @@ mod tests {
             "/home/b/.config/kakehashi/kakehashi.toml"
         );
         assert!(config_file(&[]).is_err());
+    }
+
+    #[test]
+    fn every_host_has_its_parser_installed() {
+        let mut hosts: Vec<_> = include_str!("../extension.toml")
+            .lines()
+            .filter_map(|line| line.strip_suffix("_host\"")?.rsplit('"').next())
+            .collect();
+        hosts.sort_unstable();
+        hosts.dedup();
+        assert_eq!(hosts, PARSERS);
     }
 }

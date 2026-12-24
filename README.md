@@ -10,11 +10,11 @@ Zed finds embedded code with queries built into each language, and neither setti
 
 This sets up shell in YAML, and any language in a TypeScript template that names it.
 
-1. Install kakehashi, bash-language-server, and the parsers for the files to look in and the languages to find there. With [mise](https://mise.jdx.dev), for example:
+1. Install kakehashi, bash-language-server, and the parser of any language to find that is not in [the table below](#adding-a-kind-of-file), which here is awk. With [mise](https://mise.jdx.dev), for example:
 
    ```sh
    mise use -g node github:atusy/kakehashi npm:bash-language-server
-   for language in yaml typescript bash awk; do kakehashi language install $language; done
+   kakehashi language install awk
    ```
 
 2. Write the four files under [Example configuration](#example-configuration).
@@ -156,7 +156,7 @@ Restart the server with **editor: restart language server** to load a changed qu
 
 ### Adding a kind of file
 
-The extension opens each file under a name of its own, `yaml_host` for YAML, because kakehashi would otherwise also recolour the parts that Zed already handles. To look in another kind of file, add a `[languages.<name>]` entry like those above, install its parser with `kakehashi language install`, and turn `semantic_tokens` on for it in Zed:
+The extension opens each file under a name of its own, `yaml_host` for YAML, because kakehashi would otherwise also recolour the parts that Zed already handles. To look in another kind of file, add a `[languages.<name>]` entry like those above and turn `semantic_tokens` on for it in Zed:
 
 | Zed language         | Name              | Parser       |
 | -------------------- | ----------------- | ------------ |
@@ -167,6 +167,8 @@ The extension opens each file under a name of its own, `yaml_host` for YAML, bec
 | TOML                 | `toml_host`       | `toml`       |
 | TSX                  | `tsx_host`        | `tsx`        |
 | TypeScript           | `typescript_host` | `typescript` |
+
+The extension installs these parsers before it starts kakehashi, so the first start takes a few seconds longer. Zed does not ask it to when `lsp.kakehashi.binary.path` is set; install them with `kakehashi language install` then.
 
 ## Settings
 

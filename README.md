@@ -8,22 +8,34 @@ Zed finds embedded code with queries built into each language, and neither setti
 
 ## Setting up
 
-1. Install [kakehashi](https://github.com/atusy/kakehashi#readme) and any language servers it should start, on the `PATH` of your shell.
-2. Write `~/.config/kakehashi/kakehashi.toml`, described below.
-3. In Zed, run **zed: install dev extension** from the command palette and choose this repository's directory.
-4. Turn semantic tokens on for the languages you want, in Zed's settings. They are off by default.
+This sets up shell in YAML, and any language in a TypeScript template that names it.
 
-```json
-{
-  "languages": {
-    "YAML": { "semantic_tokens": "combined" }
-  }
-}
-```
+1. Install kakehashi, the parsers for the files to look in, and bash-language-server. With [mise](https://mise.jdx.dev), for example:
 
-### Languages
+   ```sh
+   mise use -g github:atusy/kakehashi npm:bash-language-server
+   kakehashi language install yaml
+   kakehashi language install typescript
+   ```
 
-Zed's files reach kakehashi under names of their own, `yaml_host` for YAML and so on, because kakehashi would otherwise also recolour the parts of the file that Zed already handles. Each needs an entry that gives its parser and its queries:
+2. Write the four files under [Example configuration](#example-configuration).
+3. Clone this repository, run **zed: install dev extension** from Zed's command palette and choose the clone.
+4. Turn semantic tokens on in Zed's settings. They are off by default.
+
+   ```json
+   {
+     "languages": {
+       "TypeScript": { "semantic_tokens": "combined" },
+       "YAML": { "semantic_tokens": "combined" }
+     }
+   }
+   ```
+
+5. Restart Zed if it was open during step 1. It reads a project's `PATH` when the project opens, and until then reports that kakehashi is not on it.
+
+### Example configuration
+
+`~/.config/kakehashi/kakehashi.toml` names the files to look in and the language servers to start:
 
 ```toml
 [languages.yaml_host]
@@ -32,11 +44,100 @@ queries = [
   { kind = "highlights", path = "./host/highlights.scm" },
   { kind = "injections", path = "./host/yaml.scm" },
 ]
+
+[languages.typescript_host]
+base = "typescript"
+queries = [
+  { kind = "highlights", path = "./host/highlights.scm" },
+  { kind = "injections", path = "./host/typescript.scm" },
+]
+
+[languageServers.bash-language-server]
+cmd = ["env", "SHELLCHECK_PATH=", "bash-language-server", "start"]
+languages = ["bash"]
 ```
 
-An empty `highlights.scm` leaves the file itself to Zed. The names are `bash_host`, `javascript_host`, `json_host`, `toml_host`, `tsx_host`, `typescript_host` and `yaml_host`, and Docker Compose files are `yaml_host`. kakehashi does not download the parser for a `base` by itself; `kakehashi language install yaml` does.
+`~/.config/kakehashi/host/highlights.scm` is empty but for a comment, which leaves the file itself to Zed:
 
-[radiosilence/dotfiles](https://github.com/radiosilence/dotfiles/tree/main/config.d/kakehashi) has a full configuration.
+```scheme
+; Zed highlights the host file.
+```
+
+`~/.config/kakehashi/host/yaml.scm` finds shell by its key:
+
+```scheme
+; run: |
+((block_mapping_pair
+  key: (flow_node) @_key
+  value: (block_node (block_scalar) @injection.content))
+  (#any-of? @_key "run" "cmd" "sh" "before_script" "after_script")
+  (#set! injection.language "bash")
+  (#offset! @injection.content 0 1 0 0))
+
+; run: npm ci
+((block_mapping_pair
+  key: (flow_node) @_key
+  value: (flow_node (plain_scalar (string_scalar) @injection.content)))
+  (#any-of? @_key "run" "cmd" "sh" "before_script" "after_script")
+  (#set! injection.language "bash"))
+```
+
+`~/.config/kakehashi/host/typescript.scm` takes the language from a comment before a template:
+
+```scheme
+; /* bash */ `...`
+((comment) @injection.language
+  .
+  (template_string) @injection.content
+  (#lua-match? @injection.language "^/%*%s*%w+%s*%*/$")
+  (#gsub! @injection.language "^/%*%s*(%w+)%s*%*/$" "%1")
+  (#set! injection.include-children)
+  (#offset! @injection.content 0 1 0 -1))
+```
+
+### A fuller configuration
+
+[radiosilence/dotfiles](https://github.com/radiosilence/dotfiles/tree/main/config.d/kakehashi) also covers mise tasks, `package.json` scripts, Pulumi commands, ConfigMaps and heredocs, and does two things the example leaves out:
+
+- It runs shellcheck, through a wrapper. Without one, shellcheck reports the file's own `${{ }}` and `${}` as mistakes in the script, so the example turns it off.
+- It keeps a template's `${}` from the shell parser. In the example, one that is not valid shell, such as `${server.address}`, can spoil the colours after it.
+
+## Using it
+
+Open a workflow, and the script under `run:` has the colours of a shell file. Completion, hover and go to definition work inside it too.
+
+In TypeScript, name the language in a comment before the template:
+
+```ts
+const install = /* bash */ `
+set -euo pipefail
+for unit in $units; do systemctl enable "$unit"; done
+`;
+
+const report = /* awk */ `/error/ { count++ } END { print count }`;
+```
+
+The name is one that `kakehashi language list` prints. kakehashi downloads the parser of an embedded language the first time it meets one.
+
+### Adding a place to look
+
+A query matches the syntax tree of the file, which **dev: open syntax tree view** shows in Zed. Capture the embedded text as `@injection.content`, and name its language with `(#set! injection.language "bash")` or capture that as `@injection.language`. `#offset!` trims delimiters, such as the `|` of a YAML block and the backticks of a template above.
+
+Restart the server with **editor: restart language server** to load a changed query. **dev: open language server logs** shows any that kakehashi could not read.
+
+### Adding a kind of file
+
+The extension opens each file under a name of its own, `yaml_host` for YAML, because kakehashi would otherwise also recolour the parts that Zed already handles. To look in another kind of file, add a `[languages.<name>]` entry like those above, install its parser with `kakehashi language install`, and turn `semantic_tokens` on for it in Zed:
+
+| Zed language         | Name              | Parser       |
+| -------------------- | ----------------- | ------------ |
+| Docker Compose, YAML | `yaml_host`       | `yaml`       |
+| JavaScript           | `javascript_host` | `javascript` |
+| JSON                 | `json_host`       | `json`       |
+| Shell Script         | `bash_host`       | `bash`       |
+| TOML                 | `toml_host`       | `toml`       |
+| TSX                  | `tsx_host`        | `tsx`        |
+| TypeScript           | `typescript_host` | `typescript` |
 
 ## Settings
 

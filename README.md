@@ -168,7 +168,7 @@ The extension opens each file under a name of its own, `yaml_host` for YAML, bec
 | TSX                  | `tsx_host`        | `tsx`        |
 | TypeScript           | `typescript_host` | `typescript` |
 
-The extension installs these parsers before it starts kakehashi, so the first start takes a few seconds longer. Zed does not ask it to when `lsp.kakehashi.binary.path` is set; install them with `kakehashi language install` then.
+The extension installs these parsers before it starts kakehashi, so its first start can take half a minute. Zed does not ask it to when `lsp.kakehashi.binary.path` is set; install them with `kakehashi language install` then.
 
 ## Settings
 

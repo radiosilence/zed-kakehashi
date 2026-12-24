@@ -10,12 +10,11 @@ Zed finds embedded code with queries built into each language, and neither setti
 
 This sets up shell in YAML, and any language in a TypeScript template that names it.
 
-1. Install kakehashi, the parsers for the files to look in, and bash-language-server. With [mise](https://mise.jdx.dev), for example:
+1. Install kakehashi, bash-language-server, and the parsers for the files to look in and the languages to find there. With [mise](https://mise.jdx.dev), for example:
 
    ```sh
    mise use -g node github:atusy/kakehashi npm:bash-language-server
-   kakehashi language install yaml
-   kakehashi language install typescript
+   for language in yaml typescript bash awk; do kakehashi language install $language; done
    ```
 
 2. Write the four files under [Example configuration](#example-configuration).
@@ -38,6 +37,15 @@ This sets up shell in YAML, and any language in a TypeScript template that names
 `~/.config/kakehashi/kakehashi.toml` names the files to look in and the language servers to start:
 
 ```toml
+# One for each language to find. With autoInstall on, kakehashi looks for the
+# parser when it first meets the language, and a file that Zed asks about
+# meanwhile can stay plain until it is edited.
+[languages.bash]
+autoInstall = false
+
+[languages.awk]
+autoInstall = false
+
 [languages.yaml_host]
 base = "yaml"
 queries = [
@@ -138,7 +146,7 @@ for unit in $units; do systemctl enable "$unit"; done
 const report = /* awk */ `/error/ { count++ } END { print count }`;
 ```
 
-The name is one that `kakehashi language list` prints. kakehashi downloads the parser of an embedded language the first time it meets one.
+The name is one that `kakehashi language list` prints. For a language other than these two, install its parser as in step 1 and add an entry like awk's to `kakehashi.toml`.
 
 ### Adding a place to look
 

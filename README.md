@@ -13,15 +13,18 @@ And with [shellcheck](https://www.shellcheck.net) installed, a comparison that i
 
 ## Why
 
-Zed finds embedded code with queries built into each language, and neither settings nor extensions can add to those of a built-in language. YAML's know only the JavaScript of `actions/github-script`, and TypeScript's know no shell, so most scripts in a pipeline are one long string. An extension can attach a language server to a built-in language, though, and Zed draws a server's semantic tokens over its own colours. kakehashi finds embedded code with queries, returns tokens for it, and passes it on to other language servers, such as bash-language-server. This extension brings the queries.
+Zed finds embedded code with queries built into each language, and neither settings nor extensions can add to those of a built-in language. YAML's know only the JavaScript of `actions/github-script`, and TypeScript's know no shell, so most scripts in a pipeline are one long string. An extension can attach a language server to a built-in language, though, and Zed draws a server's semantic tokens over its own colours. kakehashi finds embedded code with queries, returns tokens for it, and passes it on to other language servers, such as bash-lsp. This extension brings the queries.
 
 ## Setting up
 
-1. Install kakehashi. For completion, hover and go to definition in shell, install bash-language-server too, and for diagnostics and fixes, shellcheck. With [mise](https://mise.jdx.dev), for example:
+1. Install kakehashi. For completion, hover and go to definition in shell, install [bash-lsp](https://github.com/radiosilence/bash-lsp) too, and for diagnostics and fixes, shellcheck. With [mise](https://mise.jdx.dev) and Rust, for example:
 
    ```sh
-   mise use -g github:atusy/kakehashi node npm:bash-language-server shellcheck
+   mise use -g github:atusy/kakehashi node shellcheck
+   cargo install --locked --git https://github.com/radiosilence/bash-lsp
    ```
+
+   [bash-language-server](https://github.com/bash-lsp/bash-language-server) works in place of bash-lsp, but waits half a second after each edit before it reports anything.
 
    kakehashi compiles its parsers, so it needs a C compiler, such as the one `xcode-select --install` gives on macOS.
 
@@ -77,7 +80,7 @@ The extension's configuration is in [`config/`](config). kakehashi reads `~/.con
 
 ### Adding a language server
 
-Only bash-language-server is set up, and only when it is on the `PATH`. Another is an entry that says how to start it and which embedded languages it is for:
+Only a server for shell is set up: bash-lsp if it is on the `PATH`, and otherwise bash-language-server if that is. Whichever it is has the name `bash-language-server`, so an entry of yours by that name replaces it. Another server is an entry that says how to start it and which embedded languages it is for:
 
 ```toml
 [languageServers.pyright]
@@ -85,14 +88,14 @@ cmd = ["pyright-langserver", "--stdio"]
 languages = ["python"]
 ```
 
-bash-language-server checks only the last of the scripts it is given while it starts. In a file that was open when Zed started, a script is checked once it is edited or the file is opened again; files opened later are checked whole.
+bash-language-server, unlike bash-lsp, checks only the last of the scripts it is given while it starts. In a file that was open when Zed started, a script is checked once it is edited or the file is opened again; files opened later are checked whole.
 
 shellcheck is set up through two variables, which you can set in the shell or in `lsp.kakehashi.binary.env`:
 
 - `SHELLCHECK_ARGUMENTS` leaves out the findings that come from a script being part of another file. The list is in [`src/lib.rs`](src/lib.rs).
 - `SHELLCHECK_PATH` is [`config/shellcheck.cjs`](config/shellcheck.cjs). shellcheck cannot read a heredoc whose end is indented, as every one in YAML is, so this takes the indentation off first. It needs `node` on the `PATH`, and does not work on Windows, where such a heredoc is reported as an error. In a TOML or Python string, which keeps its indentation, a heredoc broken by it is not reported. An empty value turns shellcheck off.
 
-bash-language-server ignores both if your configuration has `settings` for it.
+bash-language-server, again unlike bash-lsp, ignores both if your configuration has `settings` for it.
 
 ### Adding a place to look
 

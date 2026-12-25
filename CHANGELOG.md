@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+### Added
+
+- **bash-lsp is used for shell when it is on the `PATH`.** It reports problems without the half second that bash-language-server waits after an edit, checks every script in a file that was open when Zed started, and does not need Node. bash-language-server is still used when bash-lsp is not there.
+
 ## 0.2.1
 
 ### Fixed

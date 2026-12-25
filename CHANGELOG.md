@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0
+
+### Added
+
+- **It works without a configuration file.** The extension brings the queries that find embedded code, and starts bash-language-server when it is on the `PATH`, with shellcheck set up for scripts in workflows. `~/.config/kakehashi/kakehashi.toml` is read after them, so an existing one still decides what it configures.
+- **Markdown, Python, Go and Dockerfiles.** Fenced code, `RUN` instructions, strings passed to a shell, and strings after a comment that names their language.
+
+### Changed
+
+- **Parsers are kept in the extension's own directory** instead of kakehashi's, so they are installed again on the first start. A parser that was installed by hand has to be installed there too, or `KAKEHASHI_DATA_DIR` set to the directory that has it.
+
 ## 0.1.0
 
 ### Added

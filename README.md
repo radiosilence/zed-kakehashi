@@ -17,18 +17,11 @@ Zed finds embedded code with queries built into each language, and neither setti
 
 ## Setting up
 
-1. Install kakehashi. For completion, hover and go to definition in shell, install [bash-lsp](https://github.com/radiosilence/bash-lsp) too, and for diagnostics and fixes, shellcheck. With [mise](https://mise.jdx.dev) and Rust, for example:
+1. Install **Kakehashi** from **zed: extensions** in Zed's command palette. Until it is listed there, clone this repository, run **zed: install dev extension** and choose the clone.
 
-   ```sh
-   mise use -g github:atusy/kakehashi node shellcheck
-   cargo install --locked --git https://github.com/radiosilence/bash-lsp
-   ```
+   It uses the kakehashi on the `PATH`, and downloads one if there is none. kakehashi compiles its parsers, so it needs a C compiler, such as the one `xcode-select --install` gives on macOS.
 
-   [bash-language-server](https://github.com/bash-lsp/bash-language-server) works in place of bash-lsp, but waits half a second after each edit before it reports anything.
-
-   kakehashi compiles its parsers, so it needs a C compiler, such as the one `xcode-select --install` gives on macOS.
-
-2. Install **Kakehashi** from **zed: extensions** in Zed's command palette. Until it is listed there, clone this repository, run **zed: install dev extension** and choose the clone.
+2. For the language server features in shell, install [bash-lsp](https://github.com/radiosilence/bash-lsp) and [shellcheck](https://www.shellcheck.net), as below. Highlighting works without them.
 3. Turn semantic tokens on in Zed's settings for the kinds of file to colour. They are off by default, and an extension cannot turn them on. The language server features work without them.
 
    ```json
@@ -41,9 +34,43 @@ Zed finds embedded code with queries built into each language, and neither setti
    }
    ```
 
-4. Restart Zed if it was open during step 1. It reads a project's `PATH` when the project opens, and until then reports that kakehashi is not on it.
-
 The first start installs the parsers of the files below, which takes about 20 seconds.
+
+### Shell
+
+bash-lsp gives completion, hover and go to definition, and reports shellcheck's findings with their fixes. With Homebrew, which installs shellcheck along with it:
+
+```sh
+brew install radiosilence/tap/bash-lsp
+```
+
+Or with [mise](https://mise.jdx.dev):
+
+```sh
+mise use -g github:radiosilence/bash-lsp shellcheck node
+```
+
+Or with Rust, and shellcheck from your package manager:
+
+```sh
+cargo install --locked bash-lsp
+```
+
+`node` is optional: with it, scripts that hold an indented heredoc are checked too.
+
+There is nothing to configure. The extension looks for `bash-lsp` on the `PATH`, then for [bash-language-server](https://github.com/bash-lsp/bash-language-server), which works in its place but waits half a second after each edit before it reports anything. Neither is downloaded. If Zed was open, restart it, since it reads a project's `PATH` when the project opens.
+
+This covers shell inside other files. For shell scripts themselves Zed runs a `bash-language-server` of its own, which can be bash-lsp too. Give the path that `which bash-lsp` prints:
+
+```json
+{
+  "lsp": {
+    "bash-language-server": {
+      "binary": { "path": "/opt/homebrew/bin/bash-lsp", "arguments": ["start"] }
+    }
+  }
+}
+```
 
 ## What it finds
 
@@ -139,12 +166,12 @@ kakehashi offers to format, and Zed asks the first language server that does. Wh
 
 | Setting                                | Default                                                                                                                |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `lsp.kakehashi.binary.path`            | `kakehashi` on the `PATH`. With a path set, Zed does not ask the extension, so its configuration and parsers are unused |
+| `lsp.kakehashi.binary.path`            | `kakehashi` on the `PATH`, or else a downloaded one. With a path set, Zed does not ask the extension, so its configuration and parsers are unused |
 | `lsp.kakehashi.binary.arguments`       | `--config-file` for each file in use: the extension's, then `kakehashi/kakehashi.toml` in `$XDG_CONFIG_HOME` or `~/.config` |
 | `lsp.kakehashi.binary.env`             | Added to the shell's environment                                                                                       |
 | `lsp.kakehashi.initialization_options` | None                                                                                                                   |
 
-Parsers are kept in the extension's own directory. Set `KAKEHASHI_DATA_DIR`, in the shell or in `binary.env`, to keep them elsewhere.
+Parsers, and kakehashi if it is downloaded, are kept in the extension's own directory. Set `KAKEHASHI_DATA_DIR`, in the shell or in `binary.env`, to keep them elsewhere.
 
 ## Beside zed-askama
 

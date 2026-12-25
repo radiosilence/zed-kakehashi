@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+### Added
+
+- **kakehashi is downloaded when it is not on the `PATH`**, where the extension used to stop with an error. One on the `PATH` is still used first. Language servers for embedded code are not downloaded.
+
 ## 0.3.0
 
 ### Added

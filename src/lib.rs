@@ -1,5 +1,5 @@
 //! The Zed extension for kakehashi, a language server for code embedded in
-//! other files. It finds the binary, installs the parsers of the files it is
+//! other files. It finds or downloads the binary, installs the parsers of the files it is
 //! attached to, and configures it: what counts as embedded code is in `config/`,
 //! which the user's own configuration adds to and overrides.
 
@@ -9,12 +9,17 @@ use std::path::Path;
 use zed_extension_api::serde_json::Value;
 use zed_extension_api::settings::LspSettings;
 use zed_extension_api::{
-    self as zed, Command, LanguageServerId, LanguageServerInstallationStatus, Worktree,
+    self as zed, Architecture, Command, DownloadedFileType, LanguageServerId,
+    LanguageServerInstallationStatus, Os, Worktree,
 };
 
 /// The server's name in `extension.toml`, in the user's `lsp` settings and on
 /// `PATH`.
 const SERVER: &str = "kakehashi";
+
+/// The release that is downloaded when `PATH` has no kakehashi: the one that
+/// `config/` was written for and tested with.
+const VERSION: &str = "1.0.0";
 
 /// The language servers for embedded shell, best first, each with the file in
 /// `config/` that starts it. The first on `PATH` is used.
@@ -140,6 +145,60 @@ fn write_config(work_dir: &Path) -> zed::Result<()> {
     Ok(())
 }
 
+/// The archive of `VERSION` for a platform, without its extension. None is built
+/// for Windows on Arm, which runs the other one.
+fn archive(os: Os, architecture: Architecture) -> zed::Result<String> {
+    let target = match (os, architecture) {
+        (Os::Mac, Architecture::Aarch64) => "aarch64-apple-darwin",
+        (Os::Mac, Architecture::X8664) => "x86_64-apple-darwin",
+        (Os::Linux, Architecture::Aarch64) => "aarch64-unknown-linux-gnu",
+        (Os::Linux, Architecture::X8664) => "x86_64-unknown-linux-gnu",
+        (Os::Windows, Architecture::Aarch64 | Architecture::X8664) => "x86_64-pc-windows-msvc",
+        (_, Architecture::X86) => {
+            return Err("kakehashi has no build for this computer; install it on PATH".into());
+        }
+    };
+    Ok(format!("{SERVER}-v{VERSION}-{target}"))
+}
+
+/// The downloaded kakehashi, fetched if it is not there yet. It is unpacked under
+/// another name first, so that a download cut short is not taken for a whole one.
+fn download(server: &LanguageServerId, work_dir: &Path) -> zed::Result<String> {
+    let (os, architecture) = zed::current_platform();
+    let (extension, file_type, program) = match os {
+        Os::Windows => ("zip", DownloadedFileType::Zip, "kakehashi.exe"),
+        Os::Mac | Os::Linux => ("tar.gz", DownloadedFileType::GzipTar, SERVER),
+    };
+    let directory = format!("{SERVER}-{VERSION}");
+    let path = work_dir.join(&directory).join(program);
+    let command = path.to_string_lossy().into_owned();
+    if path.is_file() {
+        return Ok(command);
+    }
+    let url = format!(
+        "https://github.com/atusy/kakehashi/releases/download/v{VERSION}/{}.{extension}",
+        archive(os, architecture)?
+    );
+    zed::set_language_server_installation_status(
+        server,
+        &LanguageServerInstallationStatus::Downloading,
+    );
+    // Earlier versions, and what is left of a download cut short.
+    for entry in fs::read_dir(work_dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with("kakehashi-") {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+    let partial = format!("{directory}.partial");
+    zed::download_file(&url, &partial, file_type)
+        .map_err(|error| format!("downloading {url}: {error}"))?;
+    zed::make_file_executable(&format!("{partial}/{program}"))?;
+    fs::rename(work_dir.join(&partial), work_dir.join(&directory))
+        .map_err(|error| format!("moving {partial}: {error}"))?;
+    Ok(command)
+}
+
 struct KakehashiExtension;
 
 impl zed::Extension for KakehashiExtension {
@@ -152,9 +211,6 @@ impl zed::Extension for KakehashiExtension {
         server: &LanguageServerId,
         worktree: &Worktree,
     ) -> zed::Result<Command> {
-        let command = worktree
-            .which(SERVER)
-            .ok_or("kakehashi is not on PATH; install it or set lsp.kakehashi.binary.path")?;
         // Zed does not ask the extension for a command when the settings name a
         // path, so only arguments and environment can be set here.
         let (args, configured_env) = LspSettings::for_worktree(SERVER, worktree)
@@ -165,6 +221,10 @@ impl zed::Extension for KakehashiExtension {
         // The directory Zed gives the extension is its current one.
         let work_dir = std::env::current_dir()
             .map_err(|error| format!("reading the work directory: {error}"))?;
+        let command = match worktree.which(SERVER) {
+            Some(command) => command,
+            None => download(server, &work_dir)?,
+        };
         write_config(&work_dir)?;
         // The shell's environment, so that kakehashi finds the language servers
         // it starts, then the user's additions to it.
@@ -229,7 +289,9 @@ zed::register_extension!(KakehashiExtension);
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{CONFIG, PARSERS, SHELL_SERVERS, arguments, fs, user_config};
+    use super::{
+        Architecture, CONFIG, Os, PARSERS, SHELL_SERVERS, archive, arguments, fs, user_config,
+    };
 
     fn env(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs
@@ -302,6 +364,24 @@ mod tests {
             assert!(config.contains("\n[languageServers.bash-language-server]\n"));
             assert!(config.contains(&format!("cmd = [\"{program}\", \"start\"]\n")));
         }
+    }
+
+    #[test]
+    fn every_platform_with_a_build_has_an_archive() {
+        let name = |os, architecture| archive(os, architecture).unwrap();
+        assert_eq!(
+            name(Os::Mac, Architecture::Aarch64),
+            "kakehashi-v1.0.0-aarch64-apple-darwin"
+        );
+        assert_eq!(
+            name(Os::Linux, Architecture::X8664),
+            "kakehashi-v1.0.0-x86_64-unknown-linux-gnu"
+        );
+        assert_eq!(
+            name(Os::Windows, Architecture::Aarch64),
+            name(Os::Windows, Architecture::X8664)
+        );
+        assert!(archive(Os::Linux, Architecture::X86).is_err());
     }
 
     #[test]

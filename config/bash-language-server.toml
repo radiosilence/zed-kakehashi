@@ -3,9 +3,13 @@
 # The findings left out are about values and variables that the rest of the file
 # supplies or uses, the `${{ }}` of a GitHub workflow, the `-` of a YAML `|-`
 # block, and the backticks around a JavaScript template.
+#
+# Of the scripts it is given while it starts, bash-language-server checks only the
+# last. Starting it with kakehashi leaves that to the files open at the time.
 [languageServers.bash-language-server]
 cmd = ["bash-language-server", "start"]
 languages = ["bash"]
+forceStart = true
 
 [languageServers.bash-language-server.settings.bashIde]
 shellcheckArguments = "--exclude=SC1083,SC1091,SC2006,SC2034,SC2043,SC2050,SC2092,SC2153,SC2154,SC2157,SC2193,SC2194,SC2215,SC2296"

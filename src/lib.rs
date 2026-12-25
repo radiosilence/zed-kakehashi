@@ -1,7 +1,10 @@
 //! The Zed extension for kakehashi, a language server for code embedded in
 //! other files. It finds the binary, installs the parsers of the files it is
-//! attached to and names the configuration file; what counts as embedded code is
-//! that file's to say.
+//! attached to, and configures it: what counts as embedded code is in `config/`,
+//! which the user's own configuration adds to and overrides.
+
+use std::fs;
+use std::path::Path;
 
 use zed_extension_api::serde_json::Value;
 use zed_extension_api::settings::LspSettings;
@@ -13,35 +16,107 @@ use zed_extension_api::{
 /// `PATH`.
 const SERVER: &str = "kakehashi";
 
-/// The parsers behind the `language_ids` in `extension.toml`. kakehashi can
-/// install the parser of an embedded language itself, but not of a language that
-/// its configuration names as a `base`, as it does for each of these.
-const PARSERS: [&str; 7] = [
+/// The language server for embedded shell, used when it is on `PATH`.
+const SHELL_SERVER: &str = "bash-language-server";
+
+/// The variable that says where kakehashi keeps parsers and their queries.
+const DATA_DIR: &str = "KAKEHASHI_DATA_DIR";
+
+macro_rules! shipped {
+    ($($path:literal),* $(,)?) => {
+        &[$(($path, include_str!(concat!("../config/", $path)))),*]
+    };
+}
+
+/// The files in `config/`. They are written to the extension's work directory for
+/// kakehashi to read, and name each other by relative paths.
+const CONFIG: &[(&str, &str)] = shipped![
+    "bash-language-server.toml",
+    "host/dockerfile.scm",
+    "host/ecma.scm",
+    "host/go.scm",
+    "host/highlights.scm",
+    "host/json.scm",
+    "host/markdown.scm",
+    "host/python.scm",
+    "host/toml.scm",
+    "host/yaml.scm",
+    "kakehashi.toml",
+    "queries/bash/injections.scm",
+    "template/heredocs.scm",
+    "template/pieces.scm",
+    "template/whole.scm",
+];
+
+/// The parsers behind the `language_ids` in `extension.toml`, then those of
+/// embedded languages for which `config/kakehashi.toml` turns `autoInstall` off.
+/// kakehashi can install the parser of an embedded language itself, but not of a
+/// language that its configuration names as a `base`, as it does for each host.
+const PARSERS: [&str; 12] = [
     "bash",
+    "dockerfile",
+    "go",
     "javascript",
     "json",
+    "markdown",
+    "python",
     "toml",
     "tsx",
     "typescript",
     "yaml",
+    "awk",
 ];
 
-/// The user's configuration file. Naming it stops kakehashi from also reading
-/// `kakehashi.toml` in the project, which could name any program to run. Of two
-/// variables with one name in `env`, the later wins, as it does for a process.
-fn config_file(env: &[(String, String)]) -> zed::Result<String> {
-    let variable = |name: &str| {
-        env.iter()
-            .rev()
-            .find(|(key, value)| key == name && !value.is_empty())
-            .map(|(_, value)| value.as_str())
+/// A variable's value, if it has one. Of two with one name, the later wins, as it
+/// does for a process.
+fn variable<'a>(env: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    env.iter()
+        .rev()
+        .find(|(key, value)| key == name && !value.is_empty())
+        .map(|(_, value)| value.as_str())
+}
+
+/// The user's configuration file, which kakehashi skips if it does not exist.
+fn user_config(env: &[(String, String)]) -> Option<String> {
+    let config = match variable(env, "XDG_CONFIG_HOME") {
+        Some(config) => config.to_owned(),
+        None => format!("{}/.config", variable(env, "HOME")?),
     };
-    let config = match (variable("XDG_CONFIG_HOME"), variable("HOME")) {
-        (Some(config), _) => config.to_owned(),
-        (None, Some(home)) => format!("{home}/.config"),
-        (None, None) => return Err("neither XDG_CONFIG_HOME nor HOME is set".into()),
+    Some(format!("{config}/kakehashi/kakehashi.toml"))
+}
+
+/// The arguments that name kakehashi's configuration files, each overriding those
+/// before it. Naming them stops kakehashi from also reading `kakehashi.toml` in
+/// the project, which could name any program to run.
+fn arguments(work_dir: &Path, shell_server: bool, env: &[(String, String)]) -> Vec<String> {
+    let shipped = |name: &str| {
+        work_dir
+            .join("config")
+            .join(name)
+            .to_string_lossy()
+            .into_owned()
     };
-    Ok(format!("{config}/kakehashi/kakehashi.toml"))
+    [
+        Some(shipped("kakehashi.toml")),
+        shell_server.then(|| shipped("bash-language-server.toml")),
+        user_config(env),
+    ]
+    .into_iter()
+    .flatten()
+    .flat_map(|file| ["--config-file".to_owned(), file])
+    .collect()
+}
+
+/// Writes `config/` to the work directory, over what an earlier version left.
+fn write_config(work_dir: &Path) -> zed::Result<()> {
+    for (path, contents) in CONFIG {
+        let path = work_dir.join("config").join(path);
+        path.parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| fs::write(&path, contents))
+            .map_err(|error| format!("writing {}: {error}", path.display()))?;
+    }
+    Ok(())
 }
 
 struct KakehashiExtension;
@@ -66,17 +141,23 @@ impl zed::Extension for KakehashiExtension {
             .and_then(|settings| settings.binary)
             .map(|binary| (binary.arguments, binary.env))
             .unwrap_or_default();
+        // The directory Zed gives the extension is its current one.
+        let work_dir = std::env::current_dir()
+            .map_err(|error| format!("reading the work directory: {error}"))?;
+        write_config(&work_dir)?;
         // The shell's environment, so that kakehashi finds the language servers
         // it starts, then the user's additions to it.
         let mut env = worktree.shell_env();
         env.extend(configured_env.into_iter().flatten());
-        let args = match args {
-            Some(args) => args,
-            None => vec!["--config-file".into(), config_file(&env)?],
-        };
+        if variable(&env, DATA_DIR).is_none() {
+            let data = work_dir.join("data").to_string_lossy().into_owned();
+            env.push((DATA_DIR.to_owned(), data));
+        }
+        let args = args
+            .unwrap_or_else(|| arguments(&work_dir, worktree.which(SHELL_SERVER).is_some(), &env));
         // Installing a parser that is there already takes no time or network. One
-        // that cannot be installed costs only its own kind of file, so kakehashi
-        // starts regardless, and logs which language it could not load.
+        // that cannot be installed costs only its own language, so kakehashi starts
+        // regardless, and logs which one it could not load.
         zed::set_language_server_installation_status(
             server,
             &LanguageServerInstallationStatus::Downloading,
@@ -103,7 +184,9 @@ zed::register_extension!(KakehashiExtension);
 
 #[cfg(test)]
 mod tests {
-    use super::{PARSERS, config_file};
+    use std::path::{Path, PathBuf};
+
+    use super::{CONFIG, PARSERS, arguments, fs, user_config};
 
     fn env(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs
@@ -112,34 +195,100 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn config_file_follows_xdg_then_home() {
-        let both = env(&[("HOME", "/home/a"), ("XDG_CONFIG_HOME", "/config")]);
-        assert_eq!(
-            config_file(&both).unwrap(),
-            "/config/kakehashi/kakehashi.toml"
-        );
-        let empty = env(&[("HOME", "/home/a"), ("XDG_CONFIG_HOME", "")]);
-        assert_eq!(
-            config_file(&empty).unwrap(),
-            "/home/a/.config/kakehashi/kakehashi.toml"
-        );
-        let overridden = env(&[("HOME", "/home/a"), ("HOME", "/home/b")]);
-        assert_eq!(
-            config_file(&overridden).unwrap(),
-            "/home/b/.config/kakehashi/kakehashi.toml"
-        );
-        assert!(config_file(&[]).is_err());
+    fn shipped(name: &str) -> &'static str {
+        CONFIG.iter().find(|(path, _)| *path == name).unwrap().1
     }
 
-    #[test]
-    fn every_host_has_its_parser_installed() {
+    /// The parsers behind the names in `extension.toml`'s `language_ids`.
+    fn hosts() -> Vec<&'static str> {
         let mut hosts: Vec<_> = include_str!("../extension.toml")
             .lines()
             .filter_map(|line| line.strip_suffix("_host\"")?.rsplit('"').next())
             .collect();
         hosts.sort_unstable();
         hosts.dedup();
-        assert_eq!(hosts, PARSERS);
+        hosts
+    }
+
+    #[test]
+    fn user_config_follows_xdg_then_home() {
+        let both = env(&[("HOME", "/home/a"), ("XDG_CONFIG_HOME", "/config")]);
+        assert_eq!(
+            user_config(&both).unwrap(),
+            "/config/kakehashi/kakehashi.toml"
+        );
+        let empty = env(&[("HOME", "/home/a"), ("XDG_CONFIG_HOME", "")]);
+        assert_eq!(
+            user_config(&empty).unwrap(),
+            "/home/a/.config/kakehashi/kakehashi.toml"
+        );
+        let overridden = env(&[("HOME", "/home/a"), ("HOME", "/home/b")]);
+        assert_eq!(
+            user_config(&overridden).unwrap(),
+            "/home/b/.config/kakehashi/kakehashi.toml"
+        );
+        assert_eq!(user_config(&[]), None);
+    }
+
+    #[test]
+    fn the_users_configuration_is_read_last() {
+        let home = env(&[("HOME", "/home/a")]);
+        assert_eq!(
+            arguments(Path::new("/work"), true, &home),
+            [
+                "--config-file",
+                "/work/config/kakehashi.toml",
+                "--config-file",
+                "/work/config/bash-language-server.toml",
+                "--config-file",
+                "/home/a/.config/kakehashi/kakehashi.toml",
+            ]
+        );
+        assert_eq!(
+            arguments(Path::new("/work"), false, &[]),
+            ["--config-file", "/work/config/kakehashi.toml"]
+        );
+    }
+
+    #[test]
+    fn every_host_is_configured_and_has_its_parser_installed() {
+        let config = shipped("kakehashi.toml");
+        for host in hosts() {
+            assert!(PARSERS.contains(&host), "{host}'s parser is not installed");
+            let entry = format!("[languages.{host}_host]\nbase = \"{host}\"\n");
+            assert!(config.contains(&entry), "{host}_host is not configured");
+        }
+    }
+
+    #[test]
+    fn every_language_without_auto_install_has_its_parser_installed() {
+        let config = shipped("kakehashi.toml");
+        for entry in config.split("\n[languages.").skip(1) {
+            let (language, settings) = entry.split_once(']').unwrap();
+            if settings.contains("autoInstall = false") {
+                assert!(PARSERS.contains(&language), "{language} is not installed");
+            }
+        }
+    }
+
+    #[test]
+    fn every_file_in_config_is_shipped() {
+        fn walk(directory: &Path, files: &mut Vec<PathBuf>) {
+            for entry in fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, files);
+                } else if path.extension().is_some() {
+                    files.push(path);
+                }
+            }
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("config");
+        let mut files = Vec::new();
+        walk(&root, &mut files);
+        files.sort();
+        let mut shipped: Vec<_> = CONFIG.iter().map(|(path, _)| root.join(path)).collect();
+        shipped.sort();
+        assert_eq!(files, shipped);
     }
 }

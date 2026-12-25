@@ -44,3 +44,9 @@ languages = [
 kind = "process:exec"
 command = "*"
 args = ["language", "install", "*"]
+
+# Finding out whether a downloaded kakehashi runs on this system.
+[[capabilities]]
+kind = "process:exec"
+command = "*"
+args = ["--version"]

@@ -4,7 +4,7 @@
 
 ### Added
 
-- **kakehashi is downloaded when it is not on the `PATH`**, where the extension used to stop with an error. One on the `PATH` is still used first. Language servers for embedded code are not downloaded.
+- **The latest kakehashi is downloaded when there is none on the `PATH`**, where the extension used to stop with an error. One on the `PATH` is still used first. Language servers for embedded code are not downloaded.
 
 ## 0.3.0
 

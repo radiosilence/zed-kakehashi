@@ -19,7 +19,7 @@ Zed finds embedded code with queries built into each language, and neither setti
 
 1. Install **Kakehashi** from **zed: extensions** in Zed's command palette. Until it is listed there, clone this repository, run **zed: install dev extension** and choose the clone.
 
-   It uses the kakehashi on the `PATH`, and downloads one if there is none. kakehashi compiles its parsers, so it needs a C compiler, such as the one `xcode-select --install` gives on macOS.
+   It uses the kakehashi on the `PATH`, and if there is none downloads the latest release, which it looks for each time Zed starts. On Linux that one needs glibc 2.39, as in Ubuntu 24.04 and Debian 13; on an older system, build [kakehashi](https://github.com/atusy/kakehashi) and put it on the `PATH`. kakehashi compiles its parsers, so it needs a C compiler, such as the one `xcode-select --install` gives on macOS.
 
 2. For the language server features in shell, install [bash-lsp](https://github.com/radiosilence/bash-lsp) and [shellcheck](https://www.shellcheck.net), as below. Highlighting works without them.
 3. Turn semantic tokens on in Zed's settings for the kinds of file to colour. They are off by default, and an extension cannot turn them on. The language server features work without them.
@@ -103,7 +103,23 @@ The `${}` of a JavaScript template are left out of the script around them when i
 
 ## Configuring it
 
-The extension's configuration is in [`config/`](config). kakehashi reads `~/.config/kakehashi/kakehashi.toml` after it, so that file adds to it and overrides it, and need not exist. kakehashi's [documentation](https://github.com/atusy/kakehashi/blob/main/docs/README.md) lists the options. A `kakehashi.toml` in the project is not read, because it can name any program to run.
+The extension's configuration is in [`config/`](config). kakehashi reads `~/.config/kakehashi/kakehashi.toml` after it, so that file adds to it and overrides it, and need not exist. The same options in Zed's settings override both:
+
+```json
+{
+  "lsp": {
+    "kakehashi": {
+      "initialization_options": {
+        "languageServers": {
+          "pyright": { "cmd": ["pyright-langserver", "--stdio"], "languages": ["python"] }
+        }
+      }
+    }
+  }
+}
+```
+
+kakehashi's [documentation](https://github.com/atusy/kakehashi/blob/main/docs/README.md) lists the options. A `kakehashi.toml` in the project is not read, because it can name any program to run.
 
 ### Adding a language server
 
@@ -169,7 +185,7 @@ kakehashi offers to format, and Zed asks the first language server that does. Wh
 | `lsp.kakehashi.binary.path`            | `kakehashi` on the `PATH`, or else a downloaded one. With a path set, Zed does not ask the extension, so its configuration and parsers are unused |
 | `lsp.kakehashi.binary.arguments`       | `--config-file` for each file in use: the extension's, then `kakehashi/kakehashi.toml` in `$XDG_CONFIG_HOME` or `~/.config` |
 | `lsp.kakehashi.binary.env`             | Added to the shell's environment                                                                                       |
-| `lsp.kakehashi.initialization_options` | None                                                                                                                   |
+| `lsp.kakehashi.initialization_options` | None. Takes the same options as `kakehashi.toml`, and overrides every file                                               |
 
 Parsers, and kakehashi if it is downloaded, are kept in the extension's own directory. Set `KAKEHASHI_DATA_DIR`, in the shell or in `binary.env`, to keep them elsewhere.
 

@@ -4,12 +4,12 @@
 //! which the user's own configuration adds to and overrides.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use zed_extension_api::serde_json::Value;
 use zed_extension_api::settings::LspSettings;
 use zed_extension_api::{
-    self as zed, Architecture, Command, DownloadedFileType, LanguageServerId,
+    self as zed, Architecture, Command, DownloadedFileType, GithubReleaseOptions, LanguageServerId,
     LanguageServerInstallationStatus, Os, Worktree,
 };
 
@@ -17,9 +17,8 @@ use zed_extension_api::{
 /// `PATH`.
 const SERVER: &str = "kakehashi";
 
-/// The release that is downloaded when `PATH` has no kakehashi: the one that
-/// `config/` was written for and tested with.
-const VERSION: &str = "1.0.0";
+/// Where kakehashi's releases are, for when `PATH` has none.
+const REPOSITORY: &str = "atusy/kakehashi";
 
 /// The language servers for embedded shell, best first, each with the file in
 /// `config/` that starts it. The first on `PATH` is used.
@@ -111,17 +110,22 @@ fn user_config(env: &[(String, String)]) -> Option<String> {
     Some(format!("{config}/kakehashi/kakehashi.toml"))
 }
 
+/// A path in the work directory as a program outside the extension has to be given
+/// it. On Windows the work directory comes as `/C:/...`, which Zed corrects only in
+/// the command that starts the server.
+fn host_path(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    match path.strip_prefix('/') {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => rest.to_owned(),
+        _ => path.into_owned(),
+    }
+}
+
 /// The arguments that name kakehashi's configuration files, each overriding those
 /// before it. Naming them stops kakehashi from also reading `kakehashi.toml` in
 /// the project, which could name any program to run.
 fn arguments(work_dir: &Path, shell_server: Option<&str>, env: &[(String, String)]) -> Vec<String> {
-    let shipped = |name: &str| {
-        work_dir
-            .join("config")
-            .join(name)
-            .to_string_lossy()
-            .into_owned()
-    };
+    let shipped = |name: &str| host_path(&work_dir.join("config").join(name));
     [
         Some(shipped("kakehashi.toml")),
         shell_server.map(shipped),
@@ -145,65 +149,132 @@ fn write_config(work_dir: &Path) -> zed::Result<()> {
     Ok(())
 }
 
-/// The archive of `VERSION` for a platform, without its extension. None is built
-/// for Windows on Arm, which runs the other one.
-fn archive(os: Os, architecture: Architecture) -> zed::Result<String> {
+/// The name of a release's archive for a platform. None is built for Windows on
+/// Arm, which runs the other one.
+fn archive(tag: &str, os: Os, architecture: Architecture) -> zed::Result<String> {
     let target = match (os, architecture) {
-        (Os::Mac, Architecture::Aarch64) => "aarch64-apple-darwin",
-        (Os::Mac, Architecture::X8664) => "x86_64-apple-darwin",
-        (Os::Linux, Architecture::Aarch64) => "aarch64-unknown-linux-gnu",
-        (Os::Linux, Architecture::X8664) => "x86_64-unknown-linux-gnu",
-        (Os::Windows, Architecture::Aarch64 | Architecture::X8664) => "x86_64-pc-windows-msvc",
+        (Os::Mac, Architecture::Aarch64) => "aarch64-apple-darwin.tar.gz",
+        (Os::Mac, Architecture::X8664) => "x86_64-apple-darwin.tar.gz",
+        (Os::Linux, Architecture::Aarch64) => "aarch64-unknown-linux-gnu.tar.gz",
+        (Os::Linux, Architecture::X8664) => "x86_64-unknown-linux-gnu.tar.gz",
+        (Os::Windows, Architecture::Aarch64 | Architecture::X8664) => "x86_64-pc-windows-msvc.zip",
         (_, Architecture::X86) => {
             return Err("kakehashi has no build for this computer; install it on PATH".into());
         }
     };
-    Ok(format!("{SERVER}-v{VERSION}-{target}"))
+    Ok(format!("{SERVER}-{tag}-{target}"))
 }
 
-/// The downloaded kakehashi, fetched if it is not there yet. It is unpacked under
-/// another name first, so that a download cut short is not taken for a whole one.
-fn download(server: &LanguageServerId, work_dir: &Path) -> zed::Result<String> {
+/// The directories in the work directory that a download made: one for each
+/// release, and what is left of any that was cut short.
+fn downloads(work_dir: &Path) -> impl Iterator<Item = PathBuf> {
+    fs::read_dir(work_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("kakehashi-"))
+        })
+}
+
+/// The downloaded kakehashi, whichever release it is of.
+fn downloaded(work_dir: &Path, program: &str) -> Option<PathBuf> {
+    downloads(work_dir)
+        .filter(|directory| directory.extension().is_none_or(|end| end != "partial"))
+        .map(|directory| directory.join(program))
+        .find(|path| path.is_file())
+}
+
+/// The latest release's kakehashi, downloaded if it is not there yet. It is
+/// unpacked under another name first, so that a download cut short is not taken
+/// for a whole one, and replaces the release before it only once it is in place.
+fn latest(server: &LanguageServerId, work_dir: &Path, program: &str) -> zed::Result<PathBuf> {
     let (os, architecture) = zed::current_platform();
-    let (extension, file_type, program) = match os {
-        Os::Windows => ("zip", DownloadedFileType::Zip, "kakehashi.exe"),
-        Os::Mac | Os::Linux => ("tar.gz", DownloadedFileType::GzipTar, SERVER),
-    };
-    let directory = format!("{SERVER}-{VERSION}");
-    let path = work_dir.join(&directory).join(program);
-    let command = path.to_string_lossy().into_owned();
-    if path.is_file() {
-        return Ok(command);
-    }
-    let url = format!(
-        "https://github.com/atusy/kakehashi/releases/download/v{VERSION}/{}.{extension}",
-        archive(os, architecture)?
+    zed::set_language_server_installation_status(
+        server,
+        &LanguageServerInstallationStatus::CheckingForUpdate,
     );
+    let release = zed::latest_github_release(
+        REPOSITORY,
+        GithubReleaseOptions {
+            require_assets: true,
+            pre_release: false,
+        },
+    )?;
+    let tag = &release.version;
+    let directory = work_dir.join(format!("{SERVER}-{tag}"));
+    let path = directory.join(program);
+    if path.is_file() {
+        return Ok(path);
+    }
+    let name = archive(tag, os, architecture)?;
+    let asset = release
+        .assets
+        .iter()
+        .find(|asset| asset.name == name)
+        .ok_or_else(|| format!("kakehashi {tag} has no {name}"))?;
     zed::set_language_server_installation_status(
         server,
         &LanguageServerInstallationStatus::Downloading,
     );
-    // Earlier versions, and what is left of a download cut short.
-    for entry in fs::read_dir(work_dir).into_iter().flatten().flatten() {
-        let name = entry.file_name();
-        if name.to_string_lossy().starts_with("kakehashi-") {
-            let _ = fs::remove_dir_all(entry.path());
-        }
-    }
-    let partial = format!("{directory}.partial");
-    zed::download_file(&url, &partial, file_type)
-        .map_err(|error| format!("downloading {url}: {error}"))?;
+    let partial = format!("{SERVER}-{tag}.partial");
+    let _ = fs::remove_dir_all(work_dir.join(&partial));
+    let file_type = match os {
+        Os::Windows => DownloadedFileType::Zip,
+        Os::Mac | Os::Linux => DownloadedFileType::GzipTar,
+    };
+    zed::download_file(&asset.download_url, &partial, file_type)
+        .map_err(|error| format!("downloading {name}: {error}"))?;
     zed::make_file_executable(&format!("{partial}/{program}"))?;
-    fs::rename(work_dir.join(&partial), work_dir.join(&directory))
+    fs::rename(work_dir.join(&partial), &directory)
         .map_err(|error| format!("moving {partial}: {error}"))?;
-    Ok(command)
+    for other in downloads(work_dir).filter(|other| *other != directory) {
+        let _ = fs::remove_dir_all(other);
+    }
+    Ok(path)
 }
 
-struct KakehashiExtension;
+/// kakehashi, looked for once each time Zed starts.
+#[derive(Default)]
+struct KakehashiExtension {
+    downloaded: Option<PathBuf>,
+}
+
+impl KakehashiExtension {
+    /// The latest release, or the last one downloaded if that cannot be had, as
+    /// when there is no network.
+    fn download(&mut self, server: &LanguageServerId, work_dir: &Path) -> zed::Result<String> {
+        let program = match zed::current_platform().0 {
+            Os::Windows => "kakehashi.exe",
+            Os::Mac | Os::Linux => SERVER,
+        };
+        let path = match self.downloaded.take().filter(|path| path.is_file()) {
+            Some(path) => path,
+            None => latest(server, work_dir, program)
+                .or_else(|error| downloaded(work_dir, program).ok_or(error))?,
+        };
+        let command = host_path(&path);
+        // A Linux build may need a newer C library than the system has.
+        let problem = match Command::new(&command).arg("--version").output() {
+            Ok(output) if output.status == Some(0) => None,
+            Ok(output) => Some(String::from_utf8_lossy(&output.stderr).trim().to_owned()),
+            Err(error) => Some(error),
+        };
+        if let Some(problem) = problem {
+            return Err(format!(
+                "the downloaded kakehashi does not run here, so install one on PATH: {problem}"
+            ));
+        }
+        self.downloaded = Some(path);
+        Ok(command)
+    }
+}
 
 impl zed::Extension for KakehashiExtension {
     fn new() -> Self {
-        Self
+        Self::default()
     }
 
     fn language_server_command(
@@ -223,7 +294,7 @@ impl zed::Extension for KakehashiExtension {
             .map_err(|error| format!("reading the work directory: {error}"))?;
         let command = match worktree.which(SERVER) {
             Some(command) => command,
-            None => download(server, &work_dir)?,
+            None => self.download(server, &work_dir)?,
         };
         write_config(&work_dir)?;
         // The shell's environment, so that kakehashi finds the language servers
@@ -231,7 +302,7 @@ impl zed::Extension for KakehashiExtension {
         let mut env = worktree.shell_env();
         env.extend(configured_env.into_iter().flatten());
         if variable(&env, DATA_DIR).is_none() {
-            let data = work_dir.join("data").to_string_lossy().into_owned();
+            let data = host_path(&work_dir.join("data"));
             env.push((DATA_DIR.to_owned(), data));
         }
         // An empty SHELLCHECK_PATH turns shellcheck off, so one that is set stays.
@@ -290,7 +361,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        Architecture, CONFIG, Os, PARSERS, SHELL_SERVERS, archive, arguments, fs, user_config,
+        Architecture, CONFIG, Os, PARSERS, SHELL_SERVERS, archive, arguments, downloaded, fs,
+        host_path, user_config,
     };
 
     fn env(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -368,20 +440,42 @@ mod tests {
 
     #[test]
     fn every_platform_with_a_build_has_an_archive() {
-        let name = |os, architecture| archive(os, architecture).unwrap();
+        let name = |os, architecture| archive("v1.0.0", os, architecture).unwrap();
         assert_eq!(
             name(Os::Mac, Architecture::Aarch64),
-            "kakehashi-v1.0.0-aarch64-apple-darwin"
+            "kakehashi-v1.0.0-aarch64-apple-darwin.tar.gz"
         );
         assert_eq!(
             name(Os::Linux, Architecture::X8664),
-            "kakehashi-v1.0.0-x86_64-unknown-linux-gnu"
+            "kakehashi-v1.0.0-x86_64-unknown-linux-gnu.tar.gz"
         );
         assert_eq!(
             name(Os::Windows, Architecture::Aarch64),
             name(Os::Windows, Architecture::X8664)
         );
-        assert!(archive(Os::Linux, Architecture::X86).is_err());
+        assert!(archive("v1.0.0", Os::Linux, Architecture::X86).is_err());
+    }
+
+    #[test]
+    fn a_windows_path_loses_the_slash_before_its_drive() {
+        assert_eq!(host_path(Path::new("/C:/Users/a")), "C:/Users/a");
+        assert_eq!(host_path(Path::new("/home/a")), "/home/a");
+    }
+
+    #[test]
+    fn a_download_cut_short_is_not_used() {
+        let root = std::env::temp_dir().join(format!("zed-kakehashi-{}", std::process::id()));
+        let add = |directory: &str| {
+            fs::create_dir_all(root.join(directory)).unwrap();
+            fs::write(root.join(directory).join("kakehashi"), "").unwrap();
+        };
+        add("config");
+        add("kakehashi-v1.1.0.partial");
+        assert_eq!(downloaded(&root, "kakehashi"), None);
+        add("kakehashi-v1.0.0");
+        let found = downloaded(&root, "kakehashi");
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found, Some(root.join("kakehashi-v1.0.0/kakehashi")));
     }
 
     #[test]

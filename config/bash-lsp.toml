@@ -1,0 +1,6 @@
+# Read when bash-lsp is on the PATH, instead of bash-language-server.toml. The entry
+# has bash-language-server's name because kakehashi runs every server it is given:
+# one of the user's by that name then replaces this instead of repeating it.
+[languageServers.bash-language-server]
+cmd = ["bash-lsp", "start"]
+languages = ["bash"]

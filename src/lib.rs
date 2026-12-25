@@ -16,13 +16,17 @@ use zed_extension_api::{
 /// `PATH`.
 const SERVER: &str = "kakehashi";
 
-/// The language server for embedded shell, used when it is on `PATH`.
-const SHELL_SERVER: &str = "bash-language-server";
+/// The language servers for embedded shell, best first, each with the file in
+/// `config/` that starts it. The first on `PATH` is used.
+const SHELL_SERVERS: [(&str, &str); 2] = [
+    ("bash-lsp", "bash-lsp.toml"),
+    ("bash-language-server", "bash-language-server.toml"),
+];
 
 /// The variable that says where kakehashi keeps parsers and their queries.
 const DATA_DIR: &str = "KAKEHASHI_DATA_DIR";
 
-/// The variable that names the program bash-language-server runs as shellcheck.
+/// The variable that names the program a shell server runs as shellcheck.
 const SHELLCHECK_PATH: &str = "SHELLCHECK_PATH";
 
 /// The variable that holds shellcheck's arguments, and its default. The findings
@@ -30,7 +34,7 @@ const SHELLCHECK_PATH: &str = "SHELLCHECK_PATH";
 /// uses, the `${{ }}` of a GitHub workflow, the `-` of a YAML `|-` block, and the
 /// backticks around a JavaScript template.
 ///
-/// Every version of bash-language-server reads the environment, but ignores it
+/// Both shell servers read the environment, but bash-language-server ignores it
 /// once kakehashi's configuration has `settings` for it.
 const SHELLCHECK_ARGUMENTS: (&str, &str) = (
     "SHELLCHECK_ARGUMENTS",
@@ -47,6 +51,7 @@ macro_rules! shipped {
 /// kakehashi to read, and name each other by relative paths.
 const CONFIG: &[(&str, &str)] = shipped![
     "bash-language-server.toml",
+    "bash-lsp.toml",
     "host/dockerfile.scm",
     "host/ecma.scm",
     "host/go.scm",
@@ -104,7 +109,7 @@ fn user_config(env: &[(String, String)]) -> Option<String> {
 /// The arguments that name kakehashi's configuration files, each overriding those
 /// before it. Naming them stops kakehashi from also reading `kakehashi.toml` in
 /// the project, which could name any program to run.
-fn arguments(work_dir: &Path, shell_server: bool, env: &[(String, String)]) -> Vec<String> {
+fn arguments(work_dir: &Path, shell_server: Option<&str>, env: &[(String, String)]) -> Vec<String> {
     let shipped = |name: &str| {
         work_dir
             .join("config")
@@ -114,7 +119,7 @@ fn arguments(work_dir: &Path, shell_server: bool, env: &[(String, String)]) -> V
     };
     [
         Some(shipped("kakehashi.toml")),
-        shell_server.then(|| shipped("bash-language-server.toml")),
+        shell_server.map(shipped),
         user_config(env),
     ]
     .into_iter()
@@ -188,8 +193,11 @@ impl zed::Extension for KakehashiExtension {
             zed::make_file_executable(&program)?;
             env.push((SHELLCHECK_PATH.to_owned(), program));
         }
-        let args = args
-            .unwrap_or_else(|| arguments(&work_dir, worktree.which(SHELL_SERVER).is_some(), &env));
+        let shell_server = SHELL_SERVERS
+            .iter()
+            .find(|(program, _)| worktree.which(program).is_some())
+            .map(|(_, config)| *config);
+        let args = args.unwrap_or_else(|| arguments(&work_dir, shell_server, &env));
         // Installing a parser that is there already takes no time or network. One
         // that cannot be installed costs only its own language, so kakehashi starts
         // regardless, and logs which one it could not load.
@@ -221,7 +229,7 @@ zed::register_extension!(KakehashiExtension);
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{CONFIG, PARSERS, arguments, fs, user_config};
+    use super::{CONFIG, PARSERS, SHELL_SERVERS, arguments, fs, user_config};
 
     fn env(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs
@@ -269,20 +277,31 @@ mod tests {
     fn the_users_configuration_is_read_last() {
         let home = env(&[("HOME", "/home/a")]);
         assert_eq!(
-            arguments(Path::new("/work"), true, &home),
+            arguments(Path::new("/work"), Some("bash-lsp.toml"), &home),
             [
                 "--config-file",
                 "/work/config/kakehashi.toml",
                 "--config-file",
-                "/work/config/bash-language-server.toml",
+                "/work/config/bash-lsp.toml",
                 "--config-file",
                 "/home/a/.config/kakehashi/kakehashi.toml",
             ]
         );
         assert_eq!(
-            arguments(Path::new("/work"), false, &[]),
+            arguments(Path::new("/work"), None, &[]),
             ["--config-file", "/work/config/kakehashi.toml"]
         );
+    }
+
+    /// kakehashi runs every server it is given, so a configuration of the user's
+    /// own has to replace the one that is shipped, whichever that is.
+    #[test]
+    fn every_shell_server_has_the_name_a_users_configuration_overrides() {
+        for (program, config) in SHELL_SERVERS {
+            let config = shipped(config);
+            assert!(config.contains("\n[languageServers.bash-language-server]\n"));
+            assert!(config.contains(&format!("cmd = [\"{program}\", \"start\"]\n")));
+        }
     }
 
     #[test]

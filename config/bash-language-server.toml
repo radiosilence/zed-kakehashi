@@ -1,4 +1,4 @@
-# Read only when bash-language-server is on the PATH.
+# Read when bash-language-server is on the PATH and bash-lsp is not.
 #
 # Of the scripts it is given while it starts, bash-language-server checks only the
 # last. Starting it with kakehashi leaves that to the files open at the time.

@@ -38,7 +38,7 @@ The first start installs the parsers of the files below, which takes about 20 se
 
 ### Shell
 
-bash-ls-rs gives completion, hover and go to definition, and reports shellcheck's findings with their fixes. With Homebrew, which installs shellcheck along with it:
+bash-ls-rs gives completion, hover, go to definition, references, renaming, function signatures and refactoring, and reports shellcheck's findings with their fixes. With Homebrew, which installs shellcheck along with it:
 
 ```sh
 brew install radiosilence/tap/bash-ls-rs

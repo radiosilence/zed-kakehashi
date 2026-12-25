@@ -179,17 +179,32 @@ fn downloads(work_dir: &Path) -> impl Iterator<Item = PathBuf> {
         })
 }
 
-/// The downloaded kakehashi, whichever release it is of.
-fn downloaded(work_dir: &Path, program: &str) -> Option<PathBuf> {
+/// Each downloaded kakehashi, whichever release it is of.
+fn downloaded(work_dir: &Path, program: &str) -> Vec<PathBuf> {
     downloads(work_dir)
         .filter(|directory| directory.extension().is_none_or(|end| end != "partial"))
         .map(|directory| directory.join(program))
-        .find(|path| path.is_file())
+        .filter(|path| path.is_file())
+        .collect()
+}
+
+/// Whether a downloaded kakehashi runs here, and why not. A Linux build may need a
+/// newer C library than the system has.
+fn runs(path: &Path) -> zed::Result<()> {
+    let output = Command::new(host_path(path)).arg("--version").output();
+    let problem = match output {
+        Ok(output) if output.status == Some(0) => return Ok(()),
+        Ok(output) => String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        Err(error) => error,
+    };
+    Err(format!(
+        "the downloaded kakehashi does not run here, so install one on PATH: {problem}"
+    ))
 }
 
 /// The latest release's kakehashi, downloaded if it is not there yet. It is
 /// unpacked under another name first, so that a download cut short is not taken
-/// for a whole one, and replaces the release before it only once it is in place.
+/// for a whole one.
 fn latest(server: &LanguageServerId, work_dir: &Path, program: &str) -> zed::Result<PathBuf> {
     let (os, architecture) = zed::current_platform();
     zed::set_language_server_installation_status(
@@ -230,9 +245,6 @@ fn latest(server: &LanguageServerId, work_dir: &Path, program: &str) -> zed::Res
     zed::make_file_executable(&format!("{partial}/{program}"))?;
     fs::rename(work_dir.join(&partial), &directory)
         .map_err(|error| format!("moving {partial}: {error}"))?;
-    for other in downloads(work_dir).filter(|other| *other != directory) {
-        let _ = fs::remove_dir_all(other);
-    }
     Ok(path)
 }
 
@@ -243,30 +255,30 @@ struct KakehashiExtension {
 }
 
 impl KakehashiExtension {
-    /// The latest release, or the last one downloaded if that cannot be had, as
-    /// when there is no network.
+    /// The latest release, or an earlier one downloaded before if that cannot be had
+    /// or does not run. The earlier ones go once the latest is known to run.
     fn download(&mut self, server: &LanguageServerId, work_dir: &Path) -> zed::Result<String> {
         let program = match zed::current_platform().0 {
             Os::Windows => "kakehashi.exe",
             Os::Mac | Os::Linux => SERVER,
         };
-        let path = match self.downloaded.take().filter(|path| path.is_file()) {
-            Some(path) => path,
-            None => latest(server, work_dir, program)
-                .or_else(|error| downloaded(work_dir, program).ok_or(error))?,
+        let found = match self.downloaded.take().filter(|path| path.is_file()) {
+            Some(path) => Ok(path),
+            None => latest(server, work_dir, program),
+        };
+        let path = match found.and_then(|path| runs(&path).map(|()| path)) {
+            Ok(path) => {
+                for other in downloads(work_dir).filter(|other| !path.starts_with(other)) {
+                    let _ = fs::remove_dir_all(other);
+                }
+                path
+            }
+            Err(error) => downloaded(work_dir, program)
+                .into_iter()
+                .find(|path| runs(path).is_ok())
+                .ok_or(error)?,
         };
         let command = host_path(&path);
-        // A Linux build may need a newer C library than the system has.
-        let problem = match Command::new(&command).arg("--version").output() {
-            Ok(output) if output.status == Some(0) => None,
-            Ok(output) => Some(String::from_utf8_lossy(&output.stderr).trim().to_owned()),
-            Err(error) => Some(error),
-        };
-        if let Some(problem) = problem {
-            return Err(format!(
-                "the downloaded kakehashi does not run here, so install one on PATH: {problem}"
-            ));
-        }
         self.downloaded = Some(path);
         Ok(command)
     }
@@ -471,11 +483,11 @@ mod tests {
         };
         add("config");
         add("kakehashi-v1.1.0.partial");
-        assert_eq!(downloaded(&root, "kakehashi"), None);
+        assert!(downloaded(&root, "kakehashi").is_empty());
         add("kakehashi-v1.0.0");
         let found = downloaded(&root, "kakehashi");
         fs::remove_dir_all(&root).unwrap();
-        assert_eq!(found, Some(root.join("kakehashi-v1.0.0/kakehashi")));
+        assert_eq!(found, [root.join("kakehashi-v1.0.0/kakehashi")]);
     }
 
     #[test]

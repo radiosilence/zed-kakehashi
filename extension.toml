@@ -1,4 +1,4 @@
-id = "kakehashi"
+id = "kakehashi-lsp"
 name = "Kakehashi"
 description = "Highlighting and language servers for code embedded in YAML, TypeScript, TOML and other files."
 version = "0.1.0"
@@ -21,3 +21,9 @@ languages = ["Docker Compose", "JavaScript", "JSON", "Shell Script", "TOML", "TS
 "TSX" = "tsx_host"
 "TypeScript" = "typescript_host"
 "YAML" = "yaml_host"
+
+# Installing the parsers of the languages above.
+[[capabilities]]
+kind = "process:exec"
+command = "*"
+args = ["language", "install", "*"]

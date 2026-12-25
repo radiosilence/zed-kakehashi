@@ -22,6 +22,9 @@ const SHELL_SERVER: &str = "bash-language-server";
 /// The variable that says where kakehashi keeps parsers and their queries.
 const DATA_DIR: &str = "KAKEHASHI_DATA_DIR";
 
+/// The variable that names the program bash-language-server runs as shellcheck.
+const SHELLCHECK_PATH: &str = "SHELLCHECK_PATH";
+
 macro_rules! shipped {
     ($($path:literal),* $(,)?) => {
         &[$(($path, include_str!(concat!("../config/", $path)))),*]
@@ -43,6 +46,7 @@ const CONFIG: &[(&str, &str)] = shipped![
     "host/yaml.scm",
     "kakehashi.toml",
     "queries/bash/injections.scm",
+    "shellcheck.js",
     "template/heredocs.scm",
     "template/pieces.scm",
     "template/whole.scm",
@@ -152,6 +156,18 @@ impl zed::Extension for KakehashiExtension {
         if variable(&env, DATA_DIR).is_none() {
             let data = work_dir.join("data").to_string_lossy().into_owned();
             env.push((DATA_DIR.to_owned(), data));
+        }
+        // Windows does not run a script by its `#!` line. Without this one, an
+        // indented heredoc is reported as an error.
+        if variable(&env, SHELLCHECK_PATH).is_none()
+            && zed::current_platform().0 != zed::Os::Windows
+            && worktree.which("node").is_some()
+            && worktree.which("shellcheck").is_some()
+        {
+            let program = work_dir.join("config/shellcheck.js");
+            let program = program.to_string_lossy().into_owned();
+            zed::make_file_executable(&program)?;
+            env.push((SHELLCHECK_PATH.to_owned(), program));
         }
         let args = args
             .unwrap_or_else(|| arguments(&work_dir, worktree.which(SHELL_SERVER).is_some(), &env));

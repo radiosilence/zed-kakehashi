@@ -103,7 +103,16 @@ The `${}` of a JavaScript template are left out of the script around them when i
 
 ## Configuring it
 
-The extension's configuration is in [`config/`](config). kakehashi reads `~/.config/kakehashi/kakehashi.toml` after it, so that file adds to it and overrides it, and need not exist. The same options in Zed's settings override both:
+It works without any configuration. These are the defaults, and where each is changed:
+
+| Default | Change it with |
+| --- | --- |
+| Shell goes to bash-lsp, or to bash-language-server if only that is on the `PATH` | `languageServers.bash-language-server`, the name of both |
+| No other embedded language has a server | An entry in `languageServers` |
+| Code is looked for in every kind of file [above](#what-it-finds) | `languages.<name>.queries`, by the name in that table |
+| shellcheck leaves out what comes of a script being part of another file | `SHELLCHECK_ARGUMENTS` in `binary.env` |
+
+In Zed's settings, kakehashi's options go in `initialization_options`. This one runs bash-language-server for shell, adds a server for Python, and stops looking in JSON:
 
 ```json
 {
@@ -111,7 +120,11 @@ The extension's configuration is in [`config/`](config). kakehashi reads `~/.con
     "kakehashi": {
       "initialization_options": {
         "languageServers": {
+          "bash-language-server": { "cmd": ["bash-language-server", "start"] },
           "pyright": { "cmd": ["pyright-langserver", "--stdio"], "languages": ["python"] }
+        },
+        "languages": {
+          "json_host": { "queries": [] }
         }
       }
     }
@@ -119,11 +132,23 @@ The extension's configuration is in [`config/`](config). kakehashi reads `~/.con
 }
 ```
 
-kakehashi's [documentation](https://github.com/atusy/kakehashi/blob/main/docs/README.md) lists the options. A `kakehashi.toml` in the project is not read, because it can name any program to run.
+Options you leave out keep their defaults. To have no server for shell, and only the colours, give its entry `"enabled": false` in place of `cmd`.
+
+To use the same configuration in other editors, put it in `~/.config/kakehashi/kakehashi.toml`:
+
+```toml
+[languageServers.bash-language-server]
+cmd = ["bash-language-server", "start"]
+
+[languages.json_host]
+queries = []
+```
+
+The extension's own files, in [`config/`](config), are read first, then that one, then Zed's settings, and the last to set an option wins. A `kakehashi.toml` in the project is not read, because it can name any program to run. Restart the server with **editor: restart language server** after a change. kakehashi's [documentation](https://github.com/atusy/kakehashi/blob/main/docs/README.md) lists every option.
 
 ### Adding a language server
 
-Only a server for shell is set up: bash-lsp if it is on the `PATH`, and otherwise bash-language-server if that is. Whichever it is has the name `bash-language-server`, so an entry of yours by that name replaces it. Another server is an entry that says how to start it and which embedded languages it is for:
+An entry says how to start the server and which embedded languages it is for:
 
 ```toml
 [languageServers.pyright]
@@ -132,6 +157,8 @@ languages = ["python"]
 ```
 
 bash-language-server, unlike bash-lsp, checks only the last of the scripts it is given while it starts. In a file that was open when Zed started, a script is checked once it is edited or the file is opened again; files opened later are checked whole.
+
+### shellcheck
 
 shellcheck is set up through two variables, which you can set in the shell or in `lsp.kakehashi.binary.env`:
 
@@ -164,7 +191,7 @@ queries = [
   (#offset! @injection.content 0 1 0 0))
 ```
 
-Restart the server with **editor: restart language server** to load a change. **dev: open language server logs** shows any query that kakehashi could not read.
+**dev: open language server logs** shows any query that kakehashi could not read.
 
 ### Formatting on save
 

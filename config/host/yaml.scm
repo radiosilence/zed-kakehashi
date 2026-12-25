@@ -28,6 +28,48 @@
   (#set! injection.language "bash")
   (#offset! @injection.content 0 1 0 0))
 
+; Taskfile: `defer: rm $tmp`, and `NAME: { sh: whoami }`
+(block_mapping_pair
+  key: (flow_node) @_key
+  (#eq? @_key "defer")
+  value: (flow_node (plain_scalar (string_scalar) @injection.content))
+  (#set! injection.language "bash"))
+
+(flow_pair
+  key: (flow_node) @_key
+  (#any-of? @_key "sh" "cmd" "defer")
+  value: (flow_node (plain_scalar (string_scalar) @injection.content))
+  (#set! injection.language "bash"))
+
+; Taskfile: a task that is only its command, or a list of them
+(block_mapping_pair
+  key: (flow_node) @_tasks
+  (#eq? @_tasks "tasks")
+  value: (block_node (block_mapping (block_mapping_pair
+    value: (flow_node (plain_scalar (string_scalar) @injection.content)))))
+  (#set! injection.language "bash"))
+
+(block_mapping_pair
+  key: (flow_node) @_tasks
+  (#eq? @_tasks "tasks")
+  value: (block_node (block_mapping (block_mapping_pair
+    value: (block_node (block_sequence (block_sequence_item
+      (flow_node (plain_scalar (string_scalar) @injection.content))))))))
+  (#set! injection.language "bash"))
+
+; Taskfile: the commands that say whether a task has to run. The keys are common
+; in other files, so only under `tasks`.
+(block_mapping_pair
+  key: (flow_node) @_tasks
+  (#eq? @_tasks "tasks")
+  value: (block_node (block_mapping (block_mapping_pair
+    value: (block_node (block_mapping (block_mapping_pair
+      key: (flow_node) @_key
+      (#any-of? @_key "status" "preconditions")
+      value: (block_node (block_sequence (block_sequence_item
+        (flow_node (plain_scalar (string_scalar) @injection.content)))))))))))
+  (#set! injection.language "bash"))
+
 ; `script` is JavaScript in actions/github-script's `with`, and shell elsewhere
 (block_mapping_pair
   key: (flow_node) @_parent

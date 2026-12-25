@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+### Fixed
+
+- **A heredoc in YAML is no longer reported as an error.** shellcheck cannot read one whose end is indented, and said so on every script that has one. Those scripts are now left unchecked.
+- **More of a Taskfile's commands are found**: `defer`, `status`, `preconditions`, `{ sh: ... }`, and tasks that are only a command or a list of them.
+
 ## 0.2.0
 
 ### Added

@@ -46,7 +46,7 @@ The first start installs the parsers of the files below, which takes about 20 se
 
 | Zed language                | Name                                                | Embedded code                                                                                                                                                      |
 | --------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Docker Compose, YAML        | `yaml_host`                                         | Shell under the keys that GitHub Actions, GitLab CI, Taskfile and Pulumi use for it; files in a ConfigMap, by the extension in their key                          |
+| Docker Compose, YAML        | `yaml_host`                                         | Shell where GitHub Actions, GitLab CI, Taskfile and Pulumi hold it; files in a ConfigMap, by the extension in their key                          |
 | Dockerfile                  | `dockerfile_host`                                   | Shell in `RUN`, and in the shell form of `CMD`, `ENTRYPOINT` and `HEALTHCHECK`                                                                                     |
 | Go                          | `go_host`                                           | Strings after a comment that names their language; shell in `exec.Command("sh", "-c", ...)`                                                                        |
 | JavaScript, TSX, TypeScript | `javascript_host`, `tsx_host`, `typescript_host`    | Templates after a comment that names their language; shell in Pulumi `Command` resources and in templates that open like a script                                  |
@@ -87,7 +87,7 @@ languages = ["python"]
 
 bash-language-server checks only the last of the scripts it is given while it starts. In a file that was open when Zed started, a script is checked once it is edited or the file is opened again; files opened later are checked whole.
 
-The shellcheck findings left out are in [`config/bash-language-server.toml`](config/bash-language-server.toml). To change them, set `shellcheckArguments` under `[languageServers.bash-language-server.settings.bashIde]`.
+shellcheck cannot read a heredoc whose end is indented, as every one in YAML is, so a script that has one is not checked. The findings left out are in [`config/bash-language-server.toml`](config/bash-language-server.toml). To change them, set `shellcheckArguments` under `[languageServers.bash-language-server.settings.bashIde]`.
 
 ### Adding a place to look
 

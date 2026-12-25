@@ -148,7 +148,7 @@ The extension's own files, in [`config/`](config), are read first, then that one
 
 ### Adding a language server
 
-An entry says how to start the server and which embedded languages it is for:
+kakehashi starts its own language servers, from the `PATH`. It cannot use one that Zed or another extension has downloaded, because those are kept in Zed's own directories, so install the server yourself. An entry says how to start it and which embedded languages it is for:
 
 ```toml
 [languageServers.pyright]

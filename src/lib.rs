@@ -22,6 +22,21 @@ const SHELL_SERVER: &str = "bash-language-server";
 /// The variable that says where kakehashi keeps parsers and their queries.
 const DATA_DIR: &str = "KAKEHASHI_DATA_DIR";
 
+/// The variable that names the program bash-language-server runs as shellcheck.
+const SHELLCHECK_PATH: &str = "SHELLCHECK_PATH";
+
+/// The variable that holds shellcheck's arguments, and its default. The findings
+/// left out are about values and variables that the rest of the file supplies or
+/// uses, the `${{ }}` of a GitHub workflow, the `-` of a YAML `|-` block, and the
+/// backticks around a JavaScript template.
+///
+/// Every version of bash-language-server reads the environment, but ignores it
+/// once kakehashi's configuration has `settings` for it.
+const SHELLCHECK_ARGUMENTS: (&str, &str) = (
+    "SHELLCHECK_ARGUMENTS",
+    "--exclude=SC1083,SC1091,SC2006,SC2034,SC2043,SC2050,SC2092,SC2153,SC2154,SC2157,SC2193,SC2194,SC2215,SC2296",
+);
+
 macro_rules! shipped {
     ($($path:literal),* $(,)?) => {
         &[$(($path, include_str!(concat!("../config/", $path)))),*]
@@ -43,6 +58,7 @@ const CONFIG: &[(&str, &str)] = shipped![
     "host/yaml.scm",
     "kakehashi.toml",
     "queries/bash/injections.scm",
+    "shellcheck.cjs",
     "template/heredocs.scm",
     "template/pieces.scm",
     "template/whole.scm",
@@ -152,6 +168,25 @@ impl zed::Extension for KakehashiExtension {
         if variable(&env, DATA_DIR).is_none() {
             let data = work_dir.join("data").to_string_lossy().into_owned();
             env.push((DATA_DIR.to_owned(), data));
+        }
+        // An empty SHELLCHECK_PATH turns shellcheck off, so one that is set stays.
+        let is_set = |name| env.iter().any(|(key, _)| key == name);
+        let (has_path, has_arguments) = (is_set(SHELLCHECK_PATH), is_set(SHELLCHECK_ARGUMENTS.0));
+        if !has_arguments {
+            let (name, arguments) = SHELLCHECK_ARGUMENTS;
+            env.push((name.to_owned(), arguments.to_owned()));
+        }
+        // Windows does not run a script by its `#!` line. Without this one, an
+        // indented heredoc is reported as an error.
+        if !has_path
+            && zed::current_platform().0 != zed::Os::Windows
+            && worktree.which("node").is_some()
+            && worktree.which("shellcheck").is_some()
+        {
+            let program = work_dir.join("config/shellcheck.cjs");
+            let program = program.to_string_lossy().into_owned();
+            zed::make_file_executable(&program)?;
+            env.push((SHELLCHECK_PATH.to_owned(), program));
         }
         let args = args
             .unwrap_or_else(|| arguments(&work_dir, worktree.which(SHELL_SERVER).is_some(), &env));

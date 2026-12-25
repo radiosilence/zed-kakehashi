@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1
+
+### Fixed
+
+- **A script with a heredoc in YAML is checked.** shellcheck cannot read a heredoc whose end is indented, so it reported that and nothing else. The indentation is now taken off first, except on Windows.
+- **A `SHELLCHECK_PATH` set for bash-language-server is used again.** 0.2.0 passed its options in a way that made bash-language-server ignore the environment.
+- **More of a Taskfile's commands are found**: `defer`, `status`, `preconditions`, `{ sh: ... }`, and tasks that are only a command or a list of them.
+
 ## 0.2.0
 
 ### Added

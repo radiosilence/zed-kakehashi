@@ -6,6 +6,10 @@
 
 - **The latest kakehashi is downloaded when there is none on the `PATH`**, where the extension used to stop with an error. One on the `PATH` is still used first. Language servers for embedded code are not downloaded.
 
+### Changed
+
+- **bash-lsp is now called bash-ls-rs**, and the extension looks for it by that name only.
+
 ## 0.3.0
 
 ### Added

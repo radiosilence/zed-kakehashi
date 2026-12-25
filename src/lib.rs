@@ -23,7 +23,7 @@ const REPOSITORY: &str = "atusy/kakehashi";
 /// The language servers for embedded shell, best first, each with the file in
 /// `config/` that starts it. The first on `PATH` is used.
 const SHELL_SERVERS: [(&str, &str); 2] = [
-    ("bash-lsp", "bash-lsp.toml"),
+    ("bash-ls-rs", "bash-ls-rs.toml"),
     ("bash-language-server", "bash-language-server.toml"),
 ];
 
@@ -55,7 +55,7 @@ macro_rules! shipped {
 /// kakehashi to read, and name each other by relative paths.
 const CONFIG: &[(&str, &str)] = shipped![
     "bash-language-server.toml",
-    "bash-lsp.toml",
+    "bash-ls-rs.toml",
     "host/dockerfile.scm",
     "host/ecma.scm",
     "host/go.scm",
@@ -411,12 +411,12 @@ mod tests {
     fn the_users_configuration_is_read_last() {
         let home = env(&[("HOME", "/home/a")]);
         assert_eq!(
-            arguments(Path::new("/work"), Some("bash-lsp.toml"), &home),
+            arguments(Path::new("/work"), Some("bash-ls-rs.toml"), &home),
             [
                 "--config-file",
                 "/work/config/kakehashi.toml",
                 "--config-file",
-                "/work/config/bash-lsp.toml",
+                "/work/config/bash-ls-rs.toml",
                 "--config-file",
                 "/home/a/.config/kakehashi/kakehashi.toml",
             ]

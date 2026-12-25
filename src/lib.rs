@@ -262,10 +262,10 @@ impl KakehashiExtension {
             Os::Windows => "kakehashi.exe",
             Os::Mac | Os::Linux => SERVER,
         };
-        let found = match self.downloaded.take().filter(|path| path.is_file()) {
-            Some(path) => Ok(path),
-            None => latest(server, work_dir, program),
-        };
+        if let Some(path) = self.downloaded.as_ref().filter(|path| path.is_file()) {
+            return Ok(host_path(path));
+        }
+        let found = latest(server, work_dir, program);
         let path = match found.and_then(|path| runs(&path).map(|()| path)) {
             Ok(path) => {
                 for other in downloads(work_dir).filter(|other| !path.starts_with(other)) {

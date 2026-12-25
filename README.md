@@ -2,6 +2,13 @@
 
 Highlighting, diagnostics and completion in [Zed](https://zed.dev) for code embedded in other files, such as the shell in a GitHub Actions `run:` block, a Taskfile, a mise task or a Pulumi `Command`, from the [kakehashi](https://github.com/atusy/kakehashi) language server.
 
+| Zed | With kakehashi |
+| --- | --- |
+| ![A GitHub Actions step in Zed, its script in one colour](docs/yaml-without.png) | ![The same step with the script highlighted as shell](docs/yaml-with.png) |
+| ![Shell and awk in TypeScript templates, each in one colour](docs/typescript-without.png) | ![The same templates highlighted as shell and awk](docs/typescript-with.png) |
+
+The second column is what the [example configuration](#example-configuration) below gives.
+
 ## Why
 
 Zed finds embedded code with queries built into each language, and neither settings nor extensions can add to those of a built-in language. YAML's know only the JavaScript of `actions/github-script`, and TypeScript's know no shell, so most scripts in a pipeline are one long string. An extension can attach a language server to a built-in language, though, and Zed draws a server's semantic tokens over its own colours. kakehashi finds embedded code with queries you write, returns tokens for it, and passes it on to the language servers you choose, such as bash-language-server.
@@ -18,7 +25,7 @@ This sets up shell in YAML, and any language in a TypeScript template that names
    ```
 
 2. Write the four files under [Example configuration](#example-configuration).
-3. Clone this repository, run **zed: install dev extension** from Zed's command palette and choose the clone.
+3. Install **Kakehashi** from **zed: extensions** in Zed's command palette. Until it is listed there, clone this repository, run **zed: install dev extension** and choose the clone.
 4. Turn semantic tokens on in Zed's settings. They are off by default.
 
    ```json
@@ -129,6 +136,9 @@ languages = ["bash"]
 [radiosilence/dotfiles](https://github.com/radiosilence/dotfiles/tree/main/config.d/kakehashi) also covers mise tasks, `package.json` scripts, Pulumi commands, ConfigMaps and heredocs, and does two things the example leaves out:
 
 - It runs shellcheck, through a wrapper. Without one, shellcheck reports the file's own `${{ }}` and `${}` as mistakes in the script, so the example turns it off.
+
+  ![shellcheck reporting, in a workflow's script, that a > meant as a comparison redirects to a file](docs/shellcheck.png)
+
 - It keeps a template's `${}` from the shell parser. In the example, one that is not valid shell, such as `${server.address}`, can spoil the colours after it.
 
 ## Using it

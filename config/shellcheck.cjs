@@ -2,6 +2,8 @@
 // Runs shellcheck on a script embedded in another file. The script arrives with
 // that file's indentation, and shellcheck cannot read a heredoc whose end is
 // indented. The indentation is taken off, and added to the columns it reports.
+// YAML and Markdown take it off too. A TOML or Python string does not, so a
+// heredoc that its indentation breaks there goes unreported.
 //
 // bash-language-server runs this for `shellcheck`, always with --format=json1.
 const { spawnSync } = require("node:child_process");

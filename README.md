@@ -87,9 +87,12 @@ languages = ["python"]
 
 bash-language-server checks only the last of the scripts it is given while it starts. In a file that was open when Zed started, a script is checked once it is edited or the file is opened again; files opened later are checked whole.
 
-shellcheck cannot read a heredoc whose end is indented, as every one in YAML is, so it is run through [`config/shellcheck.js`](config/shellcheck.js), which takes the indentation off. That needs `node` on the `PATH`, and does not work on Windows, where such a heredoc is reported as an error. Set `SHELLCHECK_PATH` to run another program in its place.
+shellcheck is set up through two variables, which you can set in the shell or in `lsp.kakehashi.binary.env`:
 
-The findings left out are in [`config/bash-language-server.toml`](config/bash-language-server.toml). To change them, set `shellcheckArguments` under `[languageServers.bash-language-server.initializationOptions]`. Its other options go there too: it takes `settings` as the whole of its configuration, and would ignore the rest.
+- `SHELLCHECK_ARGUMENTS` leaves out the findings that come from a script being part of another file. The list is in [`src/lib.rs`](src/lib.rs).
+- `SHELLCHECK_PATH` is [`config/shellcheck.cjs`](config/shellcheck.cjs). shellcheck cannot read a heredoc whose end is indented, as every one in YAML is, so this takes the indentation off first. It needs `node` on the `PATH`, and does not work on Windows, where such a heredoc is reported as an error. In a TOML or Python string, which keeps its indentation, a heredoc broken by it is not reported. An empty value turns shellcheck off.
+
+bash-language-server ignores both if your configuration has `settings` for it.
 
 ### Adding a place to look
 

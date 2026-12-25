@@ -4,6 +4,12 @@
 # query says which regions hold another language.
 searchPaths = [".", "${KAKEHASHI_DATA_DIR}"]
 
+# A server formats embedded code without its indentation in the file and without the
+# line break before it, and kakehashi puts the result back as it is. In YAML that
+# breaks the file.
+[languages._.layers.aggregation."textDocument/formatting"]
+priorities = []
+
 # The extension installs these. With autoInstall on, kakehashi looks for the
 # parser when it first meets the language, and a file that Zed asks about
 # meanwhile can stay plain until it is edited.

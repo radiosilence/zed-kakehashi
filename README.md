@@ -110,6 +110,7 @@ It works without any configuration. These are the defaults, and where each is ch
 | Shell goes to bash-ls-rs, or to bash-language-server if only that is on the `PATH` | `languageServers.bash-language-server`, the name of both |
 | No other embedded language has a server | An entry in `languageServers` |
 | Code is looked for in every kind of file [above](#what-it-finds) | `languages.<name>.queries`, by the name in that table |
+| Embedded code is not formatted, because its indentation in the file would be lost | `languages._.layers.aggregation."textDocument/formatting"` |
 | shellcheck leaves out what comes of a script being part of another file | `SHELLCHECK_ARGUMENTS` in `binary.env` |
 
 In Zed's settings, kakehashi's options go in `initialization_options`. This one runs bash-language-server for shell, adds a server for Python, and stops looking in JSON:

@@ -10,6 +10,10 @@
 
 - **bash-lsp is now called bash-ls-rs**, and the extension looks for it by that name only.
 
+### Fixed
+
+- **Formatting a file leaves its embedded code alone.** With `shfmt` installed, formatting through kakehashi could move a script onto the line of its `run: |` and take off its indentation, which broke the YAML.
+
 ## 0.3.0
 
 ### Added

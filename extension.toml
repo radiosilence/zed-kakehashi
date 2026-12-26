@@ -1,7 +1,7 @@
 id = "kakehashi-lsp"
 name = "Kakehashi"
 description = "Highlighting and language servers for code embedded in YAML, TypeScript, Markdown, Dockerfiles and other files."
-version = "0.3.0"
+version = "0.4.0"
 schema_version = 1
 authors = ["James Cleveland <jc@blit.cc>"]
 repository = "https://github.com/radiosilence/zed-kakehashi"
@@ -44,3 +44,9 @@ languages = [
 kind = "process:exec"
 command = "*"
 args = ["language", "install", "*"]
+
+# Finding out whether a downloaded kakehashi runs on this system.
+[[capabilities]]
+kind = "process:exec"
+command = "*"
+args = ["--version"]

@@ -13,22 +13,15 @@ And with [shellcheck](https://www.shellcheck.net) installed, a comparison that i
 
 ## Why
 
-Zed finds embedded code with queries built into each language, and neither settings nor extensions can add to those of a built-in language. YAML's know only the JavaScript of `actions/github-script`, and TypeScript's know no shell, so most scripts in a pipeline are one long string. An extension can attach a language server to a built-in language, though, and Zed draws a server's semantic tokens over its own colours. kakehashi finds embedded code with queries, returns tokens for it, and passes it on to other language servers, such as bash-lsp. This extension brings the queries.
+Zed finds embedded code with queries built into each language, and neither settings nor extensions can add to those of a built-in language. YAML's know only the JavaScript of `actions/github-script`, and TypeScript's know no shell, so most scripts in a pipeline are one long string. An extension can attach a language server to a built-in language, though, and Zed draws a server's semantic tokens over its own colours. kakehashi finds embedded code with queries, returns tokens for it, and passes it on to other language servers, such as bash-ls-rs. This extension brings the queries.
 
 ## Setting up
 
-1. Install kakehashi. For completion, hover and go to definition in shell, install [bash-lsp](https://github.com/radiosilence/bash-lsp) too, and for diagnostics and fixes, shellcheck. With [mise](https://mise.jdx.dev) and Rust, for example:
+1. Install **Kakehashi** from **zed: extensions** in Zed's command palette. Until it is listed there, clone this repository, run **zed: install dev extension** and choose the clone.
 
-   ```sh
-   mise use -g github:atusy/kakehashi node shellcheck
-   cargo install --locked --git https://github.com/radiosilence/bash-lsp
-   ```
+   It uses the kakehashi on the `PATH`, and if there is none downloads the latest release, which it looks for each time Zed starts. On Linux that one needs glibc 2.39, as in Ubuntu 24.04 and Debian 13; on an older system, build [kakehashi](https://github.com/atusy/kakehashi) and put it on the `PATH`. kakehashi compiles its parsers, so it needs a C compiler, such as the one `xcode-select --install` gives on macOS.
 
-   [bash-language-server](https://github.com/bash-lsp/bash-language-server) works in place of bash-lsp, but waits half a second after each edit before it reports anything.
-
-   kakehashi compiles its parsers, so it needs a C compiler, such as the one `xcode-select --install` gives on macOS.
-
-2. Install **Kakehashi** from **zed: extensions** in Zed's command palette. Until it is listed there, clone this repository, run **zed: install dev extension** and choose the clone.
+2. For the language server features in shell, install [bash-ls-rs](https://github.com/radiosilence/bash-ls-rs) and [shellcheck](https://www.shellcheck.net), as below. Highlighting works without them.
 3. Turn semantic tokens on in Zed's settings for the kinds of file to colour. They are off by default, and an extension cannot turn them on. The language server features work without them.
 
    ```json
@@ -41,9 +34,43 @@ Zed finds embedded code with queries built into each language, and neither setti
    }
    ```
 
-4. Restart Zed if it was open during step 1. It reads a project's `PATH` when the project opens, and until then reports that kakehashi is not on it.
-
 The first start installs the parsers of the files below, which takes about 20 seconds.
+
+### Shell
+
+bash-ls-rs gives completion, hover, go to definition, references, renaming, function signatures and refactoring, and reports shellcheck's findings with their fixes. With Homebrew, which installs shellcheck along with it:
+
+```sh
+brew install radiosilence/tap/bash-ls-rs
+```
+
+Or with [mise](https://mise.jdx.dev):
+
+```sh
+mise use -g github:radiosilence/bash-ls-rs shellcheck node
+```
+
+Or with Rust, and shellcheck from your package manager:
+
+```sh
+cargo install --locked bash-ls-rs
+```
+
+`node` is optional: with it, scripts that hold an indented heredoc are checked too.
+
+There is nothing to configure. The extension looks for `bash-ls-rs` on the `PATH`, then for [bash-language-server](https://github.com/bash-lsp/bash-language-server), which works in its place but waits half a second after each edit before it reports anything. Neither is downloaded. If Zed was open, restart it, since it reads a project's `PATH` when the project opens.
+
+This covers shell inside other files. For shell scripts themselves Zed runs a `bash-language-server` of its own, which can be bash-ls-rs too. Give the path that `which bash-ls-rs` prints:
+
+```json
+{
+  "lsp": {
+    "bash-language-server": {
+      "binary": { "path": "/opt/homebrew/bin/bash-ls-rs", "arguments": ["start"] }
+    }
+  }
+}
+```
 
 ## What it finds
 
@@ -76,11 +103,53 @@ The `${}` of a JavaScript template are left out of the script around them when i
 
 ## Configuring it
 
-The extension's configuration is in [`config/`](config). kakehashi reads `~/.config/kakehashi/kakehashi.toml` after it, so that file adds to it and overrides it, and need not exist. kakehashi's [documentation](https://github.com/atusy/kakehashi/blob/main/docs/README.md) lists the options. A `kakehashi.toml` in the project is not read, because it can name any program to run.
+It works without any configuration. These are the defaults, and where each is changed:
+
+| Default | Change it with |
+| --- | --- |
+| Shell goes to bash-ls-rs, or to bash-language-server if only that is on the `PATH` | `languageServers.bash-language-server`, the name of both |
+| No other embedded language has a server | An entry in `languageServers` |
+| Code is looked for in every kind of file [above](#what-it-finds) | `languages.<name>.queries`, by the name in that table |
+| Embedded code is not formatted, because its indentation in the file would be lost | `languages._.layers.aggregation."textDocument/formatting"` |
+| shellcheck leaves out what comes of a script being part of another file | `SHELLCHECK_ARGUMENTS` in `binary.env` |
+
+In Zed's settings, kakehashi's options go in `initialization_options`. This one runs bash-language-server for shell, adds a server for Python, and stops looking in JSON:
+
+```json
+{
+  "lsp": {
+    "kakehashi": {
+      "initialization_options": {
+        "languageServers": {
+          "bash-language-server": { "cmd": ["bash-language-server", "start"] },
+          "pyright": { "cmd": ["pyright-langserver", "--stdio"], "languages": ["python"] }
+        },
+        "languages": {
+          "json_host": { "queries": [] }
+        }
+      }
+    }
+  }
+}
+```
+
+Options you leave out keep their defaults. To have no server for shell, and only the colours, give its entry `"enabled": false` in place of `cmd`.
+
+To use the same configuration in other editors, put it in `~/.config/kakehashi/kakehashi.toml`:
+
+```toml
+[languageServers.bash-language-server]
+cmd = ["bash-language-server", "start"]
+
+[languages.json_host]
+queries = []
+```
+
+The extension's own files, in [`config/`](config), are read first, then that one, then Zed's settings, and the last to set an option wins. A `kakehashi.toml` in the project is not read, because it can name any program to run. Restart the server with **editor: restart language server** after a change. kakehashi's [documentation](https://github.com/atusy/kakehashi/blob/main/docs/README.md) lists every option.
 
 ### Adding a language server
 
-Only a server for shell is set up: bash-lsp if it is on the `PATH`, and otherwise bash-language-server if that is. Whichever it is has the name `bash-language-server`, so an entry of yours by that name replaces it. Another server is an entry that says how to start it and which embedded languages it is for:
+kakehashi starts its own language servers, from the `PATH`. It cannot use one that Zed or another extension has downloaded, because those are kept in Zed's own directories, so install the server yourself. An entry says how to start it and which embedded languages it is for:
 
 ```toml
 [languageServers.pyright]
@@ -88,14 +157,16 @@ cmd = ["pyright-langserver", "--stdio"]
 languages = ["python"]
 ```
 
-bash-language-server, unlike bash-lsp, checks only the last of the scripts it is given while it starts. In a file that was open when Zed started, a script is checked once it is edited or the file is opened again; files opened later are checked whole.
+bash-language-server, unlike bash-ls-rs, checks only the last of the scripts it is given while it starts. In a file that was open when Zed started, a script is checked once it is edited or the file is opened again; files opened later are checked whole.
+
+### shellcheck
 
 shellcheck is set up through two variables, which you can set in the shell or in `lsp.kakehashi.binary.env`:
 
 - `SHELLCHECK_ARGUMENTS` leaves out the findings that come from a script being part of another file. The list is in [`src/lib.rs`](src/lib.rs).
 - `SHELLCHECK_PATH` is [`config/shellcheck.cjs`](config/shellcheck.cjs). shellcheck cannot read a heredoc whose end is indented, as every one in YAML is, so this takes the indentation off first. It needs `node` on the `PATH`, and does not work on Windows, where such a heredoc is reported as an error. In a TOML or Python string, which keeps its indentation, a heredoc broken by it is not reported. An empty value turns shellcheck off.
 
-bash-language-server, again unlike bash-lsp, ignores both if your configuration has `settings` for it.
+bash-language-server, again unlike bash-ls-rs, ignores both if your configuration has `settings` for it.
 
 ### Adding a place to look
 
@@ -121,7 +192,7 @@ queries = [
   (#offset! @injection.content 0 1 0 0))
 ```
 
-Restart the server with **editor: restart language server** to load a change. **dev: open language server logs** shows any query that kakehashi could not read.
+**dev: open language server logs** shows any query that kakehashi could not read.
 
 ### Formatting on save
 
@@ -139,12 +210,12 @@ kakehashi offers to format, and Zed asks the first language server that does. Wh
 
 | Setting                                | Default                                                                                                                |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `lsp.kakehashi.binary.path`            | `kakehashi` on the `PATH`. With a path set, Zed does not ask the extension, so its configuration and parsers are unused |
+| `lsp.kakehashi.binary.path`            | `kakehashi` on the `PATH`, or else a downloaded one. With a path set, Zed does not ask the extension, so its configuration and parsers are unused |
 | `lsp.kakehashi.binary.arguments`       | `--config-file` for each file in use: the extension's, then `kakehashi/kakehashi.toml` in `$XDG_CONFIG_HOME` or `~/.config` |
 | `lsp.kakehashi.binary.env`             | Added to the shell's environment                                                                                       |
-| `lsp.kakehashi.initialization_options` | None                                                                                                                   |
+| `lsp.kakehashi.initialization_options` | None. Takes the same options as `kakehashi.toml`, and overrides every file                                               |
 
-Parsers are kept in the extension's own directory. Set `KAKEHASHI_DATA_DIR`, in the shell or in `binary.env`, to keep them elsewhere.
+Parsers, and kakehashi if it is downloaded, are kept in the extension's own directory. Set `KAKEHASHI_DATA_DIR`, in the shell or in `binary.env`, to keep them elsewhere.
 
 ## Beside zed-askama
 
